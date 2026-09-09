@@ -32,6 +32,19 @@ void fillRect(SDL_Renderer* renderer, const SDL_FRect& logicalRect, SDL_Color co
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
     SDL_RenderFillRect(renderer, &screenRect);
 }
+
+void renderDebugText(SDL_Renderer* renderer, const SDL_FPoint& logicalPosition,
+                     const char* text, SDL_Color color, int windowWidth, int windowHeight) {
+    SDL_FPoint scale{1.0f, 1.0f};
+    if (engine::Scaling::mode() == engine::Scaling::Mode::Proportional) {
+        scale = engine::Scaling::proportionalFactors(windowWidth, windowHeight);
+    }
+
+    SDL_SetRenderScale(renderer, scale.x, scale.y);
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderDebugText(renderer, logicalPosition.x, logicalPosition.y, text);
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+}
 } // namespace
 
 namespace raghav_game {
@@ -57,10 +70,13 @@ void CyberpunkEscape::update(float deltaSeconds) {
         return;
     }
     if (engine::Input::isKeyJustPressed(SDL_SCANCODE_P)) engine::Scaling::toggleMode();
-    if (engine::Input::isKeyJustPressed(SDL_SCANCODE_R)) resetLevel();
+    if (engine::Input::isKeyJustPressed(SDL_SCANCODE_R)) {
+        resetLevel();
+        return;
+    }
     if (completed_) return;
 
-    updatePlayer(deltaSeconds);
+    if (updatePlayer(deltaSeconds)) return;
     updateDrone(deltaSeconds);
 
     if (engine::Collision::overlaps(player_, drone_)) {
@@ -75,7 +91,7 @@ void CyberpunkEscape::update(float deltaSeconds) {
     }
 }
 
-void CyberpunkEscape::updatePlayer(float deltaSeconds) {
+bool CyberpunkEscape::updatePlayer(float deltaSeconds) {
     player_.velocityX = 0.0f;
     if (engine::Input::isKeyPressed(SDL_SCANCODE_A) || engine::Input::isKeyPressed(SDL_SCANCODE_LEFT)) {
         player_.velocityX -= kPlayerSpeed;
@@ -96,7 +112,12 @@ void CyberpunkEscape::updatePlayer(float deltaSeconds) {
     player_.x = std::clamp(player_.x, 0.0f, kLevelWidth - player_.width);
     resolvePlatformLandings(previousPlayerBounds);
 
-    if (player_.y > kLevelHeight) resetLevel();
+    if (player_.y > kLevelHeight) {
+        resetLevel();
+        return true;
+    }
+
+    return false;
 }
 
 void CyberpunkEscape::updateDrone(float deltaSeconds) {
@@ -155,6 +176,7 @@ void CyberpunkEscape::render(SDL_Renderer* renderer, int windowWidth, int window
     drone_.render(renderer, windowWidth, windowHeight);
     player_.render(renderer, windowWidth, windowHeight);
 
+    renderScaleModeIndicator(renderer, windowWidth, windowHeight);
     if (completed_) renderCompletionOverlay(renderer, windowWidth, windowHeight);
 }
 
@@ -162,17 +184,22 @@ void CyberpunkEscape::renderCompletionOverlay(SDL_Renderer* renderer, int window
     fillRect(renderer, {590.0f, 100.0f, 740.0f, 180.0f}, {18, 96, 72, 255}, windowWidth, windowHeight);
     fillRect(renderer, {620.0f, 130.0f, 680.0f, 120.0f}, {72, 255, 164, 255}, windowWidth, windowHeight);
 
-    SDL_FPoint textScale{1.0f, 1.0f};
-    if (engine::Scaling::mode() == engine::Scaling::Mode::Proportional) {
-        textScale = engine::Scaling::proportionalFactors(windowWidth, windowHeight);
-    }
+    renderDebugText(renderer, {820.0f, 150.0f}, "ESCAPE COMPLETE", {12, 36, 42, 255},
+                    windowWidth, windowHeight);
+    renderDebugText(renderer, {830.0f, 205.0f}, "PRESS R TO RESTART", {12, 36, 42, 255},
+                    windowWidth, windowHeight);
+}
 
-    // SDL_RenderDebugText uses renderer scale, unlike the rectangle helpers above.
-    SDL_SetRenderScale(renderer, textScale.x, textScale.y);
-    SDL_SetRenderDrawColor(renderer, 12, 36, 42, 255);
-    SDL_RenderDebugText(renderer, 820.0f, 150.0f, "ESCAPE COMPLETE");
-    SDL_RenderDebugText(renderer, 830.0f, 205.0f, "PRESS R TO RESTART");
-    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+void CyberpunkEscape::renderScaleModeIndicator(SDL_Renderer* renderer, int windowWidth,
+                                               int windowHeight) const {
+    const bool proportional = engine::Scaling::mode() == engine::Scaling::Mode::Proportional;
+    const SDL_Color accent = proportional ? SDL_Color{255, 193, 66, 255}
+                                          : SDL_Color{88, 240, 255, 255};
+    const char* modeLabel = proportional ? "SCALE: PROPORTIONAL" : "SCALE: PIXEL";
+
+    fillRect(renderer, {1420.0f, 22.0f, 400.0f, 54.0f}, {10, 18, 40, 235}, windowWidth, windowHeight);
+    fillRect(renderer, {1420.0f, 22.0f, 8.0f, 54.0f}, accent, windowWidth, windowHeight);
+    renderDebugText(renderer, {1444.0f, 42.0f}, modeLabel, accent, windowWidth, windowHeight);
 }
 
 } // namespace raghav_game

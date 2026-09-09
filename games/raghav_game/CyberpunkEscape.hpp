@@ -16,10 +16,12 @@ public:
 
 private:
     void resetLevel();
-    void updatePlayer(float deltaSeconds);
+    // Returns true when falling reset the level, so the caller can stop this frame.
+    bool updatePlayer(float deltaSeconds);
     void updateDrone(float deltaSeconds);
     void resolvePlatformLandings(const SDL_FRect& previousPlayerBounds);
     void renderCompletionOverlay(SDL_Renderer* renderer, int windowWidth, int windowHeight) const;
+    void renderScaleModeIndicator(SDL_Renderer* renderer, int windowWidth, int windowHeight) const;
 
     engine::Engine& app_;
     engine::Entity player_;

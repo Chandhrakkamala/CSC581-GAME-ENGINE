@@ -1,5 +1,7 @@
 #include "engine/Collision.hpp"
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace engine::Collision {
 Manifold manifold(const SDL_FRect& a, const SDL_FRect& b) {
@@ -15,18 +17,29 @@ Manifold manifold(const SDL_FRect& a, const SDL_FRect& b) {
     result.colliding = true;
     result.intersection = {left, top, right - left, bottom - top};
 
-    const float aCenterX = a.x + a.w * 0.5f;
-    const float aCenterY = a.y + a.h * 0.5f;
-    const float bCenterX = b.x + b.w * 0.5f;
-    const float bCenterY = b.y + b.h * 0.5f;
+    struct Translation {
+        SDL_FPoint normal;
+        float distance;
+    };
 
-    if (result.intersection.w < result.intersection.h) {
-        result.depth = result.intersection.w;
-        result.normal.x = aCenterX < bCenterX ? -1.0f : 1.0f;
-    } else {
-        result.depth = result.intersection.h;
-        result.normal.y = aCenterY < bCenterY ? -1.0f : 1.0f;
-    }
+    // Intersection size is not a sufficient separation distance when `a` is
+    // entirely contained in `b`. Instead, evaluate every axis-aligned move
+    // that places an edge of `a` on the corresponding edge of `b`, then use
+    // the shortest one. Because touching is non-overlap, this fully separates
+    // `a` after applying normal * depth.
+    const std::array<Translation, 4> candidates{{
+        {{-1.0f, 0.0f}, (a.x + a.w) - b.x},
+        {{1.0f, 0.0f}, (b.x + b.w) - a.x},
+        {{0.0f, -1.0f}, (a.y + a.h) - b.y},
+        {{0.0f, 1.0f}, (b.y + b.h) - a.y},
+    }};
+
+    const auto shortest = std::min_element(candidates.begin(), candidates.end(),
+        [](const Translation& leftCandidate, const Translation& rightCandidate) {
+            return leftCandidate.distance < rightCandidate.distance;
+        });
+    result.normal = shortest->normal;
+    result.depth = shortest->distance;
 
     return result;
 }

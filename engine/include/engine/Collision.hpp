@@ -6,7 +6,9 @@ struct Manifold {
     bool colliding = false;
     SDL_FRect intersection{0.0f, 0.0f, 0.0f, 0.0f};
 
-    // Unit direction that moves the first object out of the second object.
+    // Unit direction and minimum translation distance that move the first
+    // rectangle until it strictly no longer overlaps the second. Boundary
+    // contact is permitted because overlaps() uses strict interior overlap.
     SDL_FPoint normal{0.0f, 0.0f};
     float depth = 0.0f;
 };

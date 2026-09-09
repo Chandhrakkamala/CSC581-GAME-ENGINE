@@ -77,6 +77,62 @@ void collisionExcludesSeparatedBounds() {
            "Separated AABBs must not overlap");
 }
 
+SDL_FRect separatedFirstRectangle(const SDL_FRect& first, const SDL_FRect& second) {
+    const engine::Collision::Manifold result = engine::Collision::manifold(first, second);
+    expect(result.colliding, "A manifold must be produced for overlapping rectangles");
+    expect(result.depth > 0.0F, "An overlapping manifold must have a positive separation depth");
+
+    SDL_FRect separated = first;
+    separated.x += result.normal.x * result.depth;
+    separated.y += result.normal.y * result.depth;
+    return separated;
+}
+
+void expectManifoldSeparatesFirstRectangle(
+    const SDL_FRect& first, const SDL_FRect& second, const std::string& message) {
+    const SDL_FRect separated = separatedFirstRectangle(first, second);
+    expect(!engine::Collision::overlaps(separated, second),
+           message + " must be separated by normal * depth");
+}
+
+void manifoldSeparatesOrdinaryOverlap() {
+    expectManifoldSeparatesFirstRectangle(
+        SDL_FRect{10.0F, 10.0F, 30.0F, 20.0F},
+        SDL_FRect{30.0F, 15.0F, 30.0F, 20.0F},
+        "Ordinarily overlapping rectangles");
+}
+
+void manifoldSeparatesFullContainment() {
+    expectManifoldSeparatesFirstRectangle(
+        SDL_FRect{25.0F, 25.0F, 10.0F, 10.0F},
+        SDL_FRect{0.0F, 0.0F, 100.0F, 100.0F},
+        "A rectangle fully contained by another");
+}
+
+void manifoldSeparatesEqualCenters() {
+    expectManifoldSeparatesFirstRectangle(
+        SDL_FRect{25.0F, 25.0F, 50.0F, 50.0F},
+        SDL_FRect{0.0F, 0.0F, 100.0F, 100.0F},
+        "Rectangles with equal centers");
+}
+
+void manifoldSeparatesEachSide() {
+    const SDL_FRect center{40.0F, 40.0F, 20.0F, 20.0F};
+
+    expectManifoldSeparatesFirstRectangle(
+        SDL_FRect{35.0F, 40.0F, 20.0F, 20.0F}, center,
+        "A rectangle overlapping from the left");
+    expectManifoldSeparatesFirstRectangle(
+        SDL_FRect{45.0F, 40.0F, 20.0F, 20.0F}, center,
+        "A rectangle overlapping from the right");
+    expectManifoldSeparatesFirstRectangle(
+        SDL_FRect{40.0F, 35.0F, 20.0F, 20.0F}, center,
+        "A rectangle overlapping from above");
+    expectManifoldSeparatesFirstRectangle(
+        SDL_FRect{40.0F, 45.0F, 20.0F, 20.0F}, center,
+        "A rectangle overlapping from below");
+}
+
 void pixelScalingPreservesLogicalCoordinates() {
     engine::Scaling::setMode(engine::Scaling::Mode::Pixel);
     const SDL_FRect logical{240.0F, 135.0F, 96.0F, 54.0F};
@@ -186,6 +242,10 @@ int main() {
         {"collision treats containment as overlap", collisionTreatsContainmentAsOverlap},
         {"collision excludes touching boundaries", collisionExcludesTouchingBoundaries},
         {"collision excludes separated bounds", collisionExcludesSeparatedBounds},
+        {"manifold separates ordinary overlap", manifoldSeparatesOrdinaryOverlap},
+        {"manifold separates full containment", manifoldSeparatesFullContainment},
+        {"manifold separates equal centers", manifoldSeparatesEqualCenters},
+        {"manifold separates each side", manifoldSeparatesEachSide},
         {"pixel scaling preserves logical coordinates", pixelScalingPreservesLogicalCoordinates},
         {"proportional scaling uses reference coordinates", proportionalScalingUsesReferenceCoordinates},
         {"proportional scaling scales position and size", proportionalScalingScalesPositionAndSize},
