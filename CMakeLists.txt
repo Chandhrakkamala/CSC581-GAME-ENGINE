@@ -1,24 +1,20 @@
-cmake_minimum_required(VERSION 3.10)
-project(FeelingLoopy)
+cmake_minimum_required(VERSION 3.20)
+project(CSC581GameEngine LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(SDL3 REQUIRED)
-find_package(SDL3_image REQUIRED CONFIG)
+find_package(SDL3 REQUIRED CONFIG)
 
-add_executable(main
-    src/main.cpp
-    src/Physics.cpp
-    src/Input.cpp
-    src/Collision.cpp
-    src/Scaling.cpp
+add_library(game_engine
+    engine/src/Engine.cpp engine/src/Entity.cpp engine/src/Physics.cpp
+    engine/src/Input.cpp engine/src/Collision.cpp engine/src/Scaling.cpp
 )
+target_include_directories(game_engine PUBLIC engine/include)
+target_link_libraries(game_engine PUBLIC SDL3::SDL3)
 
-target_link_libraries(main PRIVATE SDL3::SDL3 SDL3_image::SDL3_image)
+add_executable(raghav_game games/raghav_game/main.cpp)
+target_link_libraries(raghav_game PRIVATE game_engine)
 
-# Copies the media/ folder next to the built executable every time it's
-# rebuilt, so relative asset paths ("media/...") resolve correctly at runtime.
-add_custom_command(TARGET main POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-    ${CMAKE_SOURCE_DIR}/media $<TARGET_FILE_DIR:main>/media
-)
+add_executable(chandhra_game games/chandhra_game/main.cpp)
+target_link_libraries(chandhra_game PRIVATE game_engine)
