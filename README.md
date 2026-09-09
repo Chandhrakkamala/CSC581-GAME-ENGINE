@@ -36,6 +36,21 @@ cmake --build build
 
 Ninja is used consistently so there is no ambiguity between `make` and `ninja`. `SDL3_image` should be added when PNG loading is implemented; the current rectangle-based scaffolds do not need it.
 
+### Build from PowerShell
+
+You do not have to work inside a Bash terminal after MSYS2 and the MinGW64 packages are installed. In each new PowerShell session, add the MinGW64 tools and runtime DLLs to `PATH`, then use the same CMake project:
+
+```powershell
+$env:Path = "C:\msys64\mingw64\bin;$env:Path"
+cmake -S . -B build -G Ninja
+cmake --build build
+.\build\raghav_game.exe
+# or
+.\build\chandhra_game.exe
+```
+
+To make that path available automatically in future PowerShell sessions, add `C:\msys64\mingw64\bin` to your Windows user `Path`. The temporary command above is safer while setting up because it changes only the current terminal session.
+
 Resize a window and press `P` to compare pixel and proportional scaling. Raghav's scaffold also accepts `A` and `D` for horizontal movement.
 
 ## Milestone 1 map
