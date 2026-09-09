@@ -2,6 +2,39 @@
 
 This is the living design document for the CSC 581 project. Update it when an architectural boundary, game rule, control, or Milestone 1 implementation decision changes.
 
+The detailed execution plan, acceptance checks, and manual test matrix are maintained in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). This document records stable design decisions. The implementation plan records planned work and verification status.
+
+## Current implementation status
+
+As of 2026-09-09, the working tree contains an integrated rectangle-based Cyberpunk Escape implementation and shared-engine refinements. A full CMake configure and build passes, both `raghav_game` and `chandhra_game` link and remain running in smoke tests, and both CTest and the engine intent-test executable pass all 13 tests after the final cleanup. Cyberpunk Escape must still not be described as fully verified for Milestone 1 until the remaining interactive checks are completed by the user.
+
+Verified shared foundation:
+
+- Shared SDL initialization, a resizable 1920x1080 window, renderer ownership, frame loop, blue clear color, and shutdown.
+- A generic rectangle entity with position, size, velocity, update, bounds, and rendering.
+- Configurable, opt-in gravity functions.
+- Keyboard-state polling with held and newly pressed queries.
+- Generic AABB overlap detection.
+- Pixel and proportional rectangle rendering modes.
+- A Raghav scaffold that renders a player and ground, supports horizontal movement, and toggles scaling.
+
+Implemented and build-verified in the integrated working tree:
+
+- A `CyberpunkEscape` game class and small `main.cpp` callback bridge.
+- Rectangle-based movement, grounded jumping, gravity, staircase platforms, drone patrol/reset, exit/win/restart, Escape handling, and `P` scaling behavior.
+- Additional shared collision, input, scaling, and engine-lifecycle APIs.
+- Thirteen passing intent-based engine tests and a game-test seam proposal.
+- Cleanup that scales victory text with the selected rendering mode and propagates `Engine::run` failure through the game executable.
+
+Still requiring user playtesting or follow-up:
+
+- Game-logic test seams and tests for landing, reset, patrol, and win behavior.
+- Interactive completion of the staircase route.
+- No-double-jump behavior and collision feel.
+- Drone-contact reset and exit win/restart behavior.
+- Pixel/proportional scaling after resizing the window.
+- Course-provided sprite integration after rectangle gameplay is correct.
+
 ## Project goals
 
 1. Build one reusable SDL3 engine shared by both teammates.
@@ -61,7 +94,7 @@ The engine provides generic AABB overlap detection. Raghav's game must resolve p
 
 `P` toggles pixel and proportional modes. The demonstration requires resizing the window so the difference is visible. Position and dimensions scale together.
 
-## Raghav game proposal: Antigrav Escape
+## Raghav game: Cyberpunk Escape
 
 ### One-sentence pitch
 
@@ -81,13 +114,17 @@ A cyborg crosses a finite damaged space station, jumps across antigravity machin
                                           exit beacon
                                                []
 
-                    elevated platform
-                    ================
+                                  platform       exit
+                                  =========       []
 
-     player                gap              patrol drone
-       []                                    <  o  >
-  ============        ==========        =================
+                       platform       drone
+                       =========      < o >
 
+            platform
+            =========
+
+ player
+   []
 ==========================================================
 ```
 
@@ -162,7 +199,7 @@ Do not copy it over the current repository wholesale. Compared with the current 
 4. Have the other teammate build and run both executables before merging.
 5. Update this document when design decisions change.
 
-For the full game implementation, use the agreed workflow: a Sol orchestrator creates the plan and handles difficult integration, Terra agents handle scoped implementation tasks, a separate Terra agent writes intent-based tests, and a Terra cleanup pass runs before final Sol verification.
+For the full game implementation, use the agreed workflow: a lead Sol orchestrator owns the plan, architecture decisions, difficult integration, and final verification. Terra implementation agents receive small non-overlapping tasks. A separate Terra test agent writes tests from the intended behavior and rubric, not from the implementation. A Terra cleanup agent performs a final simplification and consistency pass. A second independent Sol agent maintains this design record while the implementation agents run and records only verified status changes. Detailed sequencing and ownership are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## Environment reference
 
@@ -195,5 +232,5 @@ The validated project build currently uses the Windows MSYS2 MinGW64 toolchain. 
 - Build the shared engine as a library and each game as a separate executable.
 - Use Ninja consistently for local builds.
 - Keep rectangle rendering until gameplay systems are correct.
-- Build Raghav's game as a finite platformer called `Antigrav Escape` for now.
+- Build Raghav's game as a finite platformer with the working title `Cyberpunk Escape` for now.
 - Use a course-provided Cyberpunk sprite set if it fits after mechanical validation.
