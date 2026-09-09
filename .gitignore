@@ -4,3 +4,6 @@
 *.obj
 *.exe
 *.dll
+/.cursor/
+/docs/DESIGN.md
+/docs/IMPLEMENTATION_PLAN.md

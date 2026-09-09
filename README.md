@@ -34,9 +34,24 @@ cmake --build build
 ./build/chandhra_game.exe
 ```
 
-Ninja is used consistently so there is no ambiguity between `make` and `ninja`. `SDL3_image` should be added when PNG loading is implemented; the current rectangle-based scaffolds do not need it.
+Ninja is used consistently so there is no ambiguity between `make` and `ninja`. `SDL3_image` should be added when PNG loading is implemented; the current rectangle-based games do not need it.
 
-Resize a window and press `P` to compare pixel and proportional scaling. Raghav's scaffold also accepts `A` and `D` for horizontal movement.
+### Build from PowerShell
+
+You do not have to work inside a Bash terminal after MSYS2 and the MinGW64 packages are installed. In each new PowerShell session, add the MinGW64 tools and runtime DLLs to `PATH`, then use the same CMake project:
+
+```powershell
+$env:Path = "C:\msys64\mingw64\bin;$env:Path"
+cmake -S . -B build -G Ninja
+cmake --build build
+.\build\raghav_game.exe
+# or
+.\build\chandhra_game.exe
+```
+
+To make that path available automatically in future PowerShell sessions, add `C:\msys64\mingw64\bin` to your Windows user `Path`. The temporary command above is safer while setting up because it changes only the current terminal session.
+
+Resize a window and press `P` to compare pixel and proportional scaling. In Cyberpunk Escape, use `A`/`D` or the arrow keys to move, Space/`W`/Up to jump, `R` to reset, and Escape to quit.
 
 ## Milestone 1 map
 
@@ -47,7 +62,7 @@ Resize a window and press `P` to compare pixel and proportional scaling. Raghav'
 - Generic AABB detection: `Collision.hpp`, `Collision.cpp`
 - Pixel/proportional rendering: `Scaling.hpp`, `Scaling.cpp`
 
-The two game targets are scaffolds, not completed individual submissions. Each still needs intentional game rules demonstrating the required static, controllable, and auto-moving entities, selective gravity, controls, collision responses, and scaling behavior.
+`raghav_game` is the current rectangle-based Cyberpunk Escape implementation. It demonstrates the required entity types, selective gravity, controls, landing, drone reset, a finite exit, and scaling. `chandhra_game` remains a separate scaffold for Chandhra's individual game. Both still require the manual rubric checks before either is described as a complete individual submission.
 
 ## Attribution
 
