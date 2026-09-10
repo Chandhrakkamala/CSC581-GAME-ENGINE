@@ -51,7 +51,7 @@ cmake --build build
 
 To make that path available automatically in future PowerShell sessions, add `C:\msys64\mingw64\bin` to your Windows user `Path`. The temporary command above is safer while setting up because it changes only the current terminal session.
 
-Resize a window and press `P` to compare pixel and proportional scaling. In Cyberpunk Escape, use `A`/`D` or the arrow keys to move, Space/`W`/Up to jump, `R` to reset, and Escape to quit.
+Resize a window and press `P` to compare pixel and proportional scaling. In Relic Run, use `A`/`D` or the arrow keys to move, Space/`W`/Up to jump, `R` to reset, and Escape to quit.
 
 ## Milestone 1 map
 
@@ -62,7 +62,7 @@ Resize a window and press `P` to compare pixel and proportional scaling. In Cybe
 - Generic AABB detection: `Collision.hpp`, `Collision.cpp`
 - Pixel/proportional rendering: `Scaling.hpp`, `Scaling.cpp`
 
-`raghav_game` is the current rectangle-based Cyberpunk Escape implementation. It demonstrates the required entity types, selective gravity, controls, landing, drone reset, a finite exit, and scaling. `chandhra_game` remains a separate scaffold for Chandhra's individual game. Both still require the manual rubric checks before either is described as a complete individual submission.
+`raghav_game` is the rectangle-based Relic Run implementation. It is an original, finite Level 1-style platform room inspired by the structure of Dangerous Dave: collect the required golden relic from the high tier, avoid fire and a patrolling enemy, then reach the unlocked exit. Fifteen optional jewels are spread across five elevated tiers and increase the visible score, but are not required for completion. The room uses 20 deliberate brick and amber platforms. The penultimate tier has five balanced platforms, including a centered block and jewel platforms at both outer edges, while the tier below has four blocks that support the climb. One centered long amber shelf is reserved for the moving enemy. Reset restores the player, hazards, relic, exit, jewels, and score. A muted brick-red frame, amber stone platforms, and high-contrast simple shapes deliberately evoke an early arcade-platform presentation while keeping the game asset-free for Milestone 1. It demonstrates the required entity types, selective gravity, controls, landing, hazard reset, a finite ending, and scaling. `chandhra_game` remains a separate scaffold for Chandhra's individual game. Both still require the manual rubric checks before either is described as a complete individual submission.
 
 ## Attribution
 
