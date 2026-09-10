@@ -1,4 +1,5 @@
 /build/
+/build-*/
 /.cache/
 *.o
 *.obj
@@ -7,3 +8,5 @@
 /.cursor/
 /docs/DESIGN.md
 /docs/IMPLEMENTATION_PLAN.md
+/docs/ENGINE_MILESTONE1.md
+/docs/RELIC_RUN_MILESTONE1.md
