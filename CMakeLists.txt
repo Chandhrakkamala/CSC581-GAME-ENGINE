@@ -21,7 +21,7 @@ add_executable(raghav_game
 )
 target_link_libraries(raghav_game PRIVATE game_engine)
 
-add_executable(chandhra_game games/chandhra_game/main.cpp)
+add_executable(chandhra_game games/chandhra_game/VampireSurvivors.cpp)
 target_link_libraries(chandhra_game PRIVATE game_engine)
 
 if(BUILD_TESTING)
