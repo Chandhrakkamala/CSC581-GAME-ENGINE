@@ -199,7 +199,7 @@ private:
         }
     }
 
-    // ---- server channel (heartbeat) -----------------------------------------
+    // ---- server channel -------------------------------------------------------
 
     void resetChannel(zmq::context_t& context) {
         channel_.reset();
@@ -207,9 +207,33 @@ private:
         channel_->connect(endpoint(config_.serverHost, channelPort_));
     }
 
-    bool heartbeat(zmq::context_t& context) {
+    // Keeps us in the server's directory.
+    //   Option 1 (hybrid): sends STATE (our character), so server-owned objects
+    //     can react to players. The server uses it for its simulation but
+    //     never relays it: other peers receive our character directly from us.
+    //   Option 2 (decentralized): sends only a bare HEARTBEAT. The lobby is an
+    //     address book and receives no game data at all.
+    bool updateServer(zmq::context_t& context, uint64_t seq) {
         if (!channel_) resetChannel(context);
-        detail::sendText(*channel_, std::string(msg::Heartbeat) + " " + std::to_string(id_.load()));
+        std::optional<EntityState> state;
+        if (!config_.decentralized) {
+            std::lock_guard<std::mutex> lock(m_);
+            state = localState_;
+        }
+        const uint32_t id = id_.load();
+        std::string text;
+        if (state) {
+            state->id = id;
+            state->kind = EntityKind::Player;
+            Message message{msg::State,
+                            {std::to_string(id), std::to_string(seq), std::to_string(gameTime_->getTime())},
+                            {*state},
+                            {}};
+            text = encode(message);
+        } else {
+            text = std::string(msg::Heartbeat) + " " + std::to_string(id);
+        }
+        detail::sendText(*channel_, text);
         const auto reply = detail::recvText(*channel_, config_.requestTimeoutMs);
         if (!reply) {
             resetChannel(context);  // lazy pirate: a stuck REQ socket is replaced
@@ -350,7 +374,8 @@ private:
 
         uint64_t seq = 0;
         int64_t lastSendGameUs = gameTime_->getTime() - config_.sendIntervalGameUs;
-        int64_t lastHeartbeatMs = 0;
+        int64_t lastServerUpdateMs = 0;
+        uint64_t serverSeq = 0;
         int64_t lastPublishMs = 0;
 
         while (running_) {
@@ -409,10 +434,14 @@ private:
                 }
             }
 
-            // Heartbeat so the server keeps us in the directory.
-            if (realMs() - lastHeartbeatMs >= config_.heartbeatIntervalMs) {
-                const bool ok = heartbeat(context);
-                lastHeartbeatMs = realMs();
+            // Update the server: keeps us in the directory, and gives its
+            // simulation our position (hybrid mode). Only our own server
+            // thread waits on this; other peers are never held up by it.
+            const int64_t serverInterval =
+                config_.decentralized ? config_.heartbeatIntervalMs : config_.serverUpdateIntervalMs;
+            if (realMs() - lastServerUpdateMs >= serverInterval) {
+                const bool ok = updateServer(context, ++serverSeq);
+                lastServerUpdateMs = realMs();
                 std::lock_guard<std::mutex> lock(m_);
                 serverReachable_ = ok;
             }
@@ -450,7 +479,7 @@ private:
     mutable std::mutex m_;
     std::optional<EntityState> localState_;
     std::map<uint32_t, RemotePlayer> players_;
-    std::vector<EntityState> serverPlatforms_;
+    std::vector<EntityState> serverPlatforms_;  // everything the server publishes (e.g. platforms)
     int sendRate_ = 0;
     bool serverReachable_ = true;
     std::string syncText_;

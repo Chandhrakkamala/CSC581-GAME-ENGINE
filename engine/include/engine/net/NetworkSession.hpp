@@ -22,6 +22,10 @@ struct SessionConfig {
     int64_t sendIntervalGameUs = 16'000;
     // Heartbeats keep a paused client connected (measured in REAL time).
     int64_t heartbeatIntervalMs = 500;
+    // Peer-to-peer (hybrid): how often a peer also sends its own state to the
+    // server, so server-owned objects can react to players (REAL time).
+    // The server uses these states for its simulation but does not relay them.
+    int64_t serverUpdateIntervalMs = 50;
     int requestTimeoutMs = 500;
     int64_t remoteTimeoutMs = 3'000;
 

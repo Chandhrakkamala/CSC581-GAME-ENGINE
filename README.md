@@ -113,14 +113,14 @@ Files: `engine/net/GameServer` (client threads), `ClientSession`.
 
 Two options are implemented. In both, player data goes directly between peers: each peer publishes its own character on its own socket and subscribes to every other peer, and re-publishes its state every 0.5 s so late joiners still see it. Peers use the same `NetworkSession` interface as clients, so game code is identical in every architecture.
 
-**Option 1: hybrid (with a server).** The server hands out ids, shares the list of peers, and keeps authority over the moving platforms. It never relays player data.
+**Option 1: hybrid (with a server).** The server hands out ids, shares the list of peers, and keeps authority over shared objects such as the moving platforms. Peers also send their own state to the server (20 times per second) so server-owned objects can react to players, for example enemies that chase the nearest player; the server uses these states in its simulation but never relays them.
 
 ```bash
 ./build/net_demo_server.exe --p2p       # terminal 1
 ./build/net_demo_client.exe --p2p       # terminals 2, 3, 4...
 ```
 
-**Option 2: no central authority (serverless).** The server only works as an address book, so peers can find each other; it governs nothing in the game. Each peer computes the moving platforms itself from a shared world clock that the peers agree on by exchanging timestamps, so no one owns the platforms.
+**Option 2: no central authority (serverless).** The server only works as an address book, so peers can find each other; it governs nothing in the game and receives no game data (peers send it only heartbeats). Each peer computes the moving platforms itself from a shared world clock that the peers agree on by exchanging timestamps, so no one owns the platforms.
 
 ```bash
 ./build/net_demo_server.exe --lobby-only                            # terminal 1: address book only

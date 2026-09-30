@@ -237,8 +237,12 @@ void GameServer::tick(float dt, int64_t serverTimeUs) {
     world.type = msg::World;
     world.fields = {std::to_string(serverTimeUs), std::to_string(++tickCount_), modeName(config_.mode)};
 
+    // Players are known in client-server AND hybrid mode (peers also send
+    // their state to the server), so server-owned objects can react to them
+    // in both. They are only relayed to everyone in client-server mode; in
+    // hybrid mode peers already exchange players directly.
     std::vector<EntityState> players;
-    if (config_.mode == ServerMode::ClientServer) {
+    {
         std::lock_guard<std::mutex> lock(clientsMutex_);
         for (const auto& [id, client] : clients_) {
             if (client.state) players.push_back(*client.state);

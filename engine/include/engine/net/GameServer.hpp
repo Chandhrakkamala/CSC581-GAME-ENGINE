@@ -46,8 +46,10 @@ struct ServerConfig {
 class GameServer {
 public:
     // Optional game hook, called every tick on the simulation thread.
-    // Receives the connected players (client-server mode) and returns extra
-    // server-owned entities to publish (e.g. enemies).
+    // Receives the connected players (client-server and hybrid peer-to-peer
+    // modes) and returns extra server-owned entities to publish (e.g. enemies
+    // that react to players). Always runs on the same thread, so the game's
+    // simulation state needs no locking.
     using SimulateFn = std::function<std::vector<EntityState>(
         float dt, int64_t serverTimeUs, const std::vector<EntityState>& players)>;
 

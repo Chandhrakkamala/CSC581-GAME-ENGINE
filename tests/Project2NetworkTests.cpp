@@ -6,6 +6,7 @@
 #include "engine/time/Timeline.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -61,7 +62,7 @@ std::vector<PlatformPath> testPlatforms() {
 // Runs a GameServer on a background thread for the lifetime of the object.
 class ServerRunner {
 public:
-    ServerRunner(ServerMode mode, int basePort) {
+    ServerRunner(ServerMode mode, int basePort, GameServer::SimulateFn simulate = {}) {
         ServerConfig config;
         config.mode = mode;
         config.bindAddress = "127.0.0.1";
@@ -70,6 +71,7 @@ public:
         config.clientTimeoutMs = 1'500;
         config.verbose = false;
         server_ = std::make_unique<GameServer>(config);
+        if (simulate) server_->setSimulation(std::move(simulate));
         thread_ = std::thread([this] { server_->run(); });
     }
     ~ServerRunner() {
@@ -205,6 +207,37 @@ void clientSpeedChangesOnlyItsOwnMessageRate() {
 
 // ---------------------------------------------------------------- Section 5 option 1
 
+// A server-owned object that reacts to players must work in hybrid mode too:
+// the server's simulation receives the peers' states, but does not relay them.
+void hybridServerSimulationSeesPlayersWithoutRelaying() {
+    std::atomic<int> playersSeen{0};
+    ServerRunner runner(ServerMode::PeerToPeer, 28400,
+        [&](float, int64_t, const std::vector<EntityState>& players) {
+            playersSeen = static_cast<int>(players.size());
+            EntityState marker;  // a generic server-owned object
+            marker.id = 9000;
+            marker.kind = EntityKind::Object;
+            marker.extra = "seen=" + std::to_string(players.size());
+            return std::vector<EntityState>{marker};
+        });
+    TestPlayer a(true, 28400), b(true, 28400), c(true, 28400);
+    a.moveTo(1, 1);
+    b.moveTo(2, 2);
+    c.moveTo(3, 3);
+
+    expect(waitFor([&] { return playersSeen == 3; }), "server simulation receives all three peers");
+    expect(waitFor([&] {
+               for (const EntityState& e : a.session->remoteEntities()) {
+                   if (e.kind == EntityKind::Object && e.extra == "seen=3") return true;
+               }
+               return false;
+           }),
+           "the server-owned object reaches peers");
+    expect(waitFor([&] { return a.players().size() == 2; }), "a sees the other two peers");
+    std::this_thread::sleep_for(300ms);
+    expect(a.players().size() == 2, "players are not duplicated: the server does not relay them");
+}
+
 void hybridPeersExchangePlayersDirectly() {
     ServerRunner runner(ServerMode::PeerToPeer, 27200);
     TestPlayer a(true, 27200), b(true, 27200), c(true, 27200);
@@ -284,6 +317,7 @@ int main() {
         {"S2: late join and leave", lateJoinerAndLeaverAreHandled},
         {"S4: client speed changes only its own rate", clientSpeedChangesOnlyItsOwnMessageRate},
         {"S5.1: hybrid peers exchange players directly", hybridPeersExchangePlayersDirectly},
+        {"S5.1: hybrid server simulation sees players", hybridServerSimulationSeesPlayersWithoutRelaying},
 #ifdef ENGINE_DECENTRALIZED_P2P
         {"S5.2: synced decentralized peers agree", decentralizedPeersAgreeOnPlatformsDespiteSkew},
         {"S5.2: unsynced peers disagree", unsyncedPeersVisiblyDisagree},
