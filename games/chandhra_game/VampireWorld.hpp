@@ -6,8 +6,9 @@
 //   - Every player is a survivor in the same graveyard and sees every other
 //     survivor.
 //   - Two SHARED bats chase the nearest player who is alive and not paused.
-//   - Each player has their own run: their own death, timer, and restart.
-//   - A leaderboard ranks players by the survival time of their current run.
+//   - Each player has their own game: when a bat catches them, their game is
+//     over. Their survivor stays where it was caught (tinted red for everyone)
+//     and only their own screen turns red. The others keep playing.
 #include "engine/Entity.hpp"
 #include "engine/net/Message.hpp"
 
@@ -28,7 +29,6 @@ constexpr float kHopVelocity = -820.0f;
 constexpr float kHopGravity = 2600.0f;
 constexpr float kBatSpeed = 190.0f;
 constexpr float kSurvivorSize = 64.0f;
-constexpr float kSurvivalBarMaxSeconds = 45.0f;
 
 // Entity ids: players use the id the server assigns (1, 2, 3, ...);
 // bats use ids from this base so they never collide with player ids.
@@ -40,9 +40,6 @@ SDL_FRect fieldRect();
 
 struct Graveyard {
     std::vector<engine::Entity> tombstones;  // block movement
-    std::vector<engine::Entity> trees;       // block movement
-    std::vector<engine::Entity> rocks;       // decoration
-    std::vector<engine::Entity> bushes;      // decoration
 };
 // The level never changes, so every client builds it locally; it is never sent.
 Graveyard makeGraveyard();
@@ -61,7 +58,7 @@ struct PlayerStatus {
     bool alive = true;
     bool paused = false;
     double survivalSeconds = 0.0;  // current run
-    double speed = 1.0;            // this player's time scale (shown on the leaderboard)
+    double speed = 1.0;            // this player's time scale
 };
 
 std::string encodeStatus(const PlayerStatus& status);
@@ -100,7 +97,7 @@ private:
 // single-player game used).
 bool touches(const engine::Entity& survivor, const engine::net::EntityState& bat);
 
-// Pushes `mover` out of `solid` (tombstones and trees block movement).
+// Pushes `mover` out of `solid` (tombstones block movement).
 void resolveBlocking(engine::Entity& mover, const engine::Entity& solid);
 
 } // namespace vampire

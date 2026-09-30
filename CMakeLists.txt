@@ -81,8 +81,20 @@ if(TARGET game_engine_net)
     target_include_directories(chandhra_world PUBLIC games/chandhra_game)
     target_link_libraries(chandhra_world PUBLIC game_engine_net)
 
+    # The client loads its sprites (PNG) with SDL3_image.
+    # MSYS2: pacman -S mingw-w64-x86_64-sdl3-image
+    find_package(SDL3_image CONFIG QUIET)
+    if(NOT TARGET SDL3_image::SDL3_image)
+        message(FATAL_ERROR "chandhra_game needs SDL3_image. In MSYS2 MinGW64: pacman -S mingw-w64-x86_64-sdl3-image")
+    endif()
+
     add_executable(chandhra_game games/chandhra_game/VampireSurvivors.cpp)
-    target_link_libraries(chandhra_game PRIVATE chandhra_world)
+    target_link_libraries(chandhra_game PRIVATE chandhra_world SDL3_image::SDL3_image)
+    # Copy the sprites next to the executable after every build.
+    add_custom_command(TARGET chandhra_game POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/games/chandhra_game/assets
+                $<TARGET_FILE_DIR:chandhra_game>/assets)
 
     add_executable(chandhra_server games/chandhra_game/VampireServer.cpp)
     target_link_libraries(chandhra_server PRIVATE chandhra_world)

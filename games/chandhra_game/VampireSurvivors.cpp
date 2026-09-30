@@ -6,7 +6,7 @@
 //     options: --host <server IP>   --advertise <this laptop's IP, peer mode>
 //
 // Controls (all through the Homework 1 input system):
-//   WASD / arrows  move          Space  hop           R  restart after being caught
+//   WASD / arrows  move          Space  hop
 //   P  pause / un-pause          1 / 2 / 3  speed 0.5x / 1x / 2x
 //   O  pixel / proportional scaling                    Esc  quit
 //
@@ -76,58 +76,6 @@ struct InputSnapshot {
     bool hop = false;
 };
 
-struct LeaderboardRow {
-    uint32_t id = 0;
-    double seconds = 0.0;
-    bool alive = true;
-    bool paused = false;
-    double speed = 1.0;
-    bool self = false;
-};
-
-// Text in screen pixels, scaled up so it stays readable at 1080p.
-void drawText(SDL_Renderer* renderer, float x, float y, const std::string& text, float scale,
-              SDL_Color color = {235, 235, 240, 255}) {
-    SDL_SetRenderScale(renderer, scale, scale);
-    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-    SDL_RenderDebugText(renderer, x / scale, y / scale, text.c_str());
-    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
-}
-
-void drawTextAtWorld(SDL_Renderer* renderer, SDL_FPoint world, const std::string& text, float scale, int w, int h,
-                     SDL_Color color = {235, 235, 240, 255}) {
-    const SDL_FPoint screen = engine::Scaling::toScreenPoint(world, w, h);
-    drawText(renderer, screen.x, screen.y, text, scale, color);
-}
-
-// A player's name, centered above their survivor, in two short lines so
-// labels of players standing side by side do not run into each other.
-void drawPlayerLabel(SDL_Renderer* renderer, const engine::Entity& survivor, const std::string& name,
-                     const std::string& note, float scale, int w, int h, SDL_Color color) {
-    const float labelScale = scale * 0.75f;
-    const float charWidth = 8.0f * labelScale;  // SDL debug font: 8x8 pixels
-    const SDL_FPoint top = engine::Scaling::toScreenPoint({survivor.x + survivor.width * 0.5f, survivor.y}, w, h);
-    const float lineHeight = 10.0f * labelScale;
-    const float nameY = top.y - lineHeight * (note.empty() ? 1.2f : 2.2f);
-    drawText(renderer, top.x - charWidth * static_cast<float>(name.size()) * 0.5f, nameY, name, labelScale, color);
-    if (!note.empty()) {
-        drawText(renderer, top.x - charWidth * static_cast<float>(note.size()) * 0.5f, nameY + lineHeight, note,
-                 labelScale, SDL_Color{200, 200, 205, 255});
-    }
-}
-
-std::string formatSeconds(double seconds) {
-    char buffer[32];
-    std::snprintf(buffer, sizeof buffer, "%.1fs", seconds);
-    return buffer;
-}
-
-std::string formatSpeed(double speed) {
-    char buffer[16];
-    std::snprintf(buffer, sizeof buffer, "x%.1f", speed);
-    return buffer;
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -158,6 +106,12 @@ int main(int argc, char** argv) {
     }
     auto myId = [&]() -> uint32_t { return session ? session->localId() : 1u; };
     auto paused = [&]() { return app.isPaused(); };
+
+    // Sprite sheets for the survivors (Nyx) and bats (Bigfella), from assets/.
+    // Loaded on the first frame, since that is when the renderer exists.
+    Sprite nyx;
+    Sprite bigfella;
+    bool spritesLoaded = false;
 
     // ---- world -----------------------------------------------------------------------
     const Graveyard graveyard = makeGraveyard();
@@ -198,7 +152,7 @@ int main(int argc, char** argv) {
         grounded = true;
     };
 
-    auto restartRun = [&]() {
+    auto startRun = [&]() {
         spawn();
         alive = true;
         finalSeconds = 0.0;
@@ -216,20 +170,19 @@ int main(int argc, char** argv) {
     std::vector<EntityState> bats;            // world task output
     std::vector<EntityState> batsForFrame;    // survivor task input
     std::vector<EntityState> otherPlayers;    // world task output
-    std::vector<LeaderboardRow> leaderboard;  // world task output
     std::map<uint32_t, VampireBatEntity> batVisuals;  // wing animation per bat
     EntityState me;                           // survivor task output
     EntityState meForFrame;                   // world task input
     InputSnapshot input;                      // main thread -> survivor task
     // Set when our state changes in a way others must see at once (paused,
-    // un-paused, caught, restarted). After the frame, the main thread calls
+    // un-paused, caught). After the frame, the main thread calls
     // sendNow(): a paused game sends nothing on its game-time schedule.
     bool announce = false;
 
     // ---- Section 3: two tasks per frame ---------------------------------------------------
     engine::thread::FrameScheduler scheduler;
 
-    // Task 0 (main thread): the world. Bats, other players, leaderboard.
+    // Task 0 (main thread): the world. Bats and other players.
     scheduler.addTask([&](float dt) {
         std::vector<EntityState> nextBats;
         std::vector<EntityState> players;
@@ -244,11 +197,12 @@ int main(int argc, char** argv) {
             nextBats = localBats.states();
         }
 
-        // Positions come from the server; wings still flap locally, in game time.
+        // Positions come from the server; the animation runs locally, in game time.
         std::map<uint32_t, VampireBatEntity> nextVisuals;
         for (const EntityState& state : nextBats) {
             auto it = batVisuals.find(state.id);
-            // New bat: start its wings at the phase the server gave it ("seed=1.7").
+            // New bat: start its animation at the offset the server gave it ("seed=1.7"),
+            // so the two bats do not animate in step.
             float seed = 0.0f;
             if (const auto pos = state.extra.find("seed="); pos != std::string::npos) {
                 seed = std::strtof(state.extra.c_str() + pos + 5, nullptr);
@@ -260,26 +214,15 @@ int main(int argc, char** argv) {
             visual.width = state.width;
             visual.height = state.height;
             visual.color = engine::net::unpackColor(state.rgba);
+            visual.velocityX = state.velocityX;  // faces the way it flies
+            visual.sprite = &bigfella;
             visual.advanceWings(dt);
             nextVisuals.emplace(state.id, visual);
         }
 
-        // Leaderboard: everyone's current run, longest first.
-        std::vector<LeaderboardRow> rows;
-        for (const EntityState& state : players) {
-            const PlayerStatus s = decodeStatus(state.extra);
-            rows.push_back({state.id, s.survivalSeconds, s.alive, s.paused, s.speed, false});
-        }
-        const PlayerStatus mine = decodeStatus(meForFrame.extra);
-        rows.push_back({myId(), mine.survivalSeconds, mine.alive, mine.paused, mine.speed, true});
-        std::sort(rows.begin(), rows.end(), [](const LeaderboardRow& a, const LeaderboardRow& b) {
-            return a.seconds != b.seconds ? a.seconds > b.seconds : a.id < b.id;
-        });
-
         bats = std::move(nextBats);
         batVisuals = std::move(nextVisuals);
         otherPlayers = std::move(players);
-        leaderboard = std::move(rows);
     });
 
     // Task 1 (worker thread): keyboard input -> survivor changes.
@@ -327,7 +270,6 @@ int main(int argc, char** argv) {
             if (player.x + player.width > field.x + field.w) player.x = field.x + field.w - player.width;
             if (player.y + player.height > field.y + field.h) player.y = field.y + field.h - player.height;
             for (const engine::Entity& stone : graveyard.tombstones) resolveBlocking(player, stone);
-            for (const engine::Entity& tree : graveyard.trees) resolveBlocking(player, tree);
 
             // Caught? This client decides for its own run.
             for (const EntityState& bat : batsForFrame) {
@@ -335,12 +277,15 @@ int main(int argc, char** argv) {
                     finalSeconds = currentSeconds();
                     alive = false;
                     caught = std::make_unique<Timeline>(app.gameTimeline(), 1000);
-                    // Caught: stand still on the field (drawn red) until R.
+                    // Caught: this player's game is over. The survivor stays
+                    // exactly here (tinted red for everyone) and no longer
+                    // responds to input; only this client's screen turns red.
                     player.velocityX = player.velocityY = 0.0f;
                     player.hopOffset = 0.0f;
                     hop.y = 0.0f;
                     hop.velocityY = 0.0f;
                     announce = true;
+                    std::cout << "Caught! You survived " << finalSeconds << " seconds.\n";
                     break;
                 }
             }
@@ -361,7 +306,7 @@ int main(int argc, char** argv) {
     });
 
     scheduler.start();
-    restartRun();
+    startRun();
 
     // ---- game loop ------------------------------------------------------------------------
     const bool ranOk = app.run(
@@ -387,11 +332,6 @@ int main(int argc, char** argv) {
             if (isKeyJustPressed(SDL_SCANCODE_O)) engine::Scaling::toggleMode();  // was P before Project 2
 
             const bool paused = app.isPaused();
-            if (!alive && !paused && isKeyJustPressed(SDL_SCANCODE_R)) {
-                restartRun();
-                announce = true;
-            }
-
             // Gameplay keys are ignored while paused, so a hop pressed during
             // a pause does not fire on un-pause.
             input = {};
@@ -416,48 +356,33 @@ int main(int argc, char** argv) {
         },
         [&](SDL_Renderer* renderer, int width, int height) {
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            const float textScale = std::max(1.0f, static_cast<float>(height) / 540.0f);
             const SDL_FRect fullWorld{0.0f, 0.0f, kWorldWidth, kWorldHeight};
 
-            // ---- graveyard (the original drawing) ----
-            drawWorldRect(renderer, fullWorld, SDL_Color{0, 0, 0, 255}, width, height);
-            constexpr int kStripeCount = 10;
-            const float stripeWidth = field.w / static_cast<float>(kStripeCount);
-            for (int i = 0; i < kStripeCount; ++i) {
-                const SDL_FRect stripe{field.x + stripeWidth * static_cast<float>(i), field.y, stripeWidth, field.h};
-                drawWorldRect(renderer, stripe, (i % 2 == 0) ? SDL_Color{24, 74, 30, 255} : SDL_Color{20, 66, 26, 255},
-                              width, height);
+            // ---- sprites: loaded once, when the renderer first exists ----
+            if (!spritesLoaded) {
+                nyx.load(renderer, kNyxSheet, kNyxFrames);
+                bigfella.load(renderer, kBigfellaSheet, kBigfellaFrames);
+                spritesLoaded = true;
             }
-            constexpr float kFence = 14.0f;
-            const SDL_Color fenceColor{70, 52, 34, 255};
-            drawWorldRect(renderer, {field.x - kFence, field.y - kFence, field.w + 2.0f * kFence, kFence}, fenceColor, width, height);
-            drawWorldRect(renderer, {field.x - kFence, field.y + field.h, field.w + 2.0f * kFence, kFence}, fenceColor, width, height);
-            drawWorldRect(renderer, {field.x - kFence, field.y, kFence, field.h}, fenceColor, width, height);
-            drawWorldRect(renderer, {field.x + field.w, field.y, kFence, field.h}, fenceColor, width, height);
 
-            for (const engine::Entity& rock : graveyard.rocks) {
-                drawWorldCircle(renderer, {rock.x + rock.width * 0.5f, rock.y + rock.height * 0.5f},
-                                rock.width * 0.5f, rock.color, width, height, 10);
-            }
-            for (const engine::Entity& bush : graveyard.bushes) {
-                drawWorldCircle(renderer, {bush.x + bush.width * 0.5f, bush.y + bush.height * 0.5f},
-                                bush.width * 0.5f, bush.color, width, height, 12);
-            }
+            // ---- background: a single color, and the tombstones ----
+            drawWorldRect(renderer, fullWorld, SDL_Color{34, 110, 44, 255}, width, height);
             for (const engine::Entity& stone : graveyard.tombstones) {
                 stone.render(renderer, width, height);
                 const SDL_FRect top{stone.x + stone.width * 0.15f, stone.y - stone.height * 0.12f,
                                     stone.width * 0.7f, stone.height * 0.16f};
                 drawWorldRect(renderer, top, SDL_Color{120, 124, 132, 255}, width, height);
             }
-            for (const engine::Entity& tree : graveyard.trees) {
-                const SDL_FRect trunk{tree.x + tree.width * 0.38f, tree.y + tree.height * 0.35f,
-                                      tree.width * 0.24f, tree.height * 0.65f};
-                drawWorldRect(renderer, trunk, SDL_Color{58, 40, 26, 255}, width, height);
-                drawWorldCircle(renderer, {tree.x + tree.width * 0.5f, tree.y + tree.height * 0.32f},
-                                tree.width * 0.55f, SDL_Color{26, 58, 30, 255}, width, height, 14);
-            }
 
-            // ---- other players (faded ghosts if caught) ----
+            // Idle animation from GAME time: it freezes while paused and
+            // follows the speed keys. Everyone's frame is offset by their id
+            // so players do not animate in step. A caught survivor stops.
+            const int64_t animMs = app.gameTimeline().getTime() / 1000;
+            auto nyxFrame = [&](uint32_t id) {
+                return static_cast<int>((animMs * static_cast<int64_t>(kNyxFramesPerSecond)) / 1000 + id * 3);
+            };
+
+            // ---- other players (tinted red if caught) ----
             for (const EntityState& state : otherPlayers) {
                 const PlayerStatus s = decodeStatus(state.extra);
                 SurvivorEntity other(state.x, state.y, state.width, state.height, engine::net::unpackColor(state.rgba));
@@ -465,79 +390,34 @@ int main(int argc, char** argv) {
                 other.facingY = s.facingY;
                 other.hopOffset = s.hop;
                 other.caught = !s.alive;
+                other.sprite = &nyx;
+                other.frame = s.alive ? nyxFrame(state.id) : 0;
                 other.render(renderer, width, height);
-                const std::string note = !s.alive ? "caught" : s.paused ? "paused" : "";
-                drawPlayerLabel(renderer, other, "P" + std::to_string(state.id), note, textScale, width, height,
-                                SDL_Color{235, 235, 240, 255});
             }
 
             // ---- us ----
             player.caught = !alive;
+            player.sprite = &nyx;
+            player.frame = alive ? nyxFrame(myId()) : 0;
             player.render(renderer, width, height);
-            drawPlayerLabel(renderer, player, "P" + std::to_string(myId()), "you", textScale, width, height,
-                            SDL_Color{255, 230, 120, 255});
 
             // ---- bats ----
             for (const auto& [id, visual] : batVisuals) visual.render(renderer, width, height);
 
-            // ---- survival bar (the original, now driven by the survival timeline) ----
-            const double seconds = currentSeconds();
-            const float progress = static_cast<float>(std::min(seconds / kSurvivalBarMaxSeconds, 1.0));
-            drawWorldRect(renderer, {40.0f, 40.0f, 420.0f, 22.0f}, SDL_Color{10, 10, 12, 210}, width, height);
-            drawWorldRect(renderer, {44.0f, 44.0f, 412.0f * progress, 14.0f}, SDL_Color{176, 40, 58, 255}, width, height);
-            drawTextAtWorld(renderer, {470.0f, 42.0f}, formatSeconds(seconds), textScale, width, height);
-
-            // ---- HUD ----
-            const std::string net = session ? session->statusText() : std::string("offline (single player)");
-            drawTextAtWorld(renderer, {40.0f, 76.0f}, net, textScale, width, height);
-            std::string timeLine = "speed " + formatSpeed(app.timeScale());
-            if (app.isPaused()) timeLine += "  PAUSED";
-            char gameTime[48];
-            std::snprintf(gameTime, sizeof gameTime, "  game time %.1fs",
-                          static_cast<double>(app.gameTimeline().getTime()) / 1e6);
-            drawTextAtWorld(renderer, {40.0f, 100.0f}, timeLine + gameTime, textScale, width, height);
-            drawTextAtWorld(renderer, {40.0f, 1052.0f},
-                            "WASD move  Space hop  R restart  P pause  1/2/3 speed  O scaling  Esc quit",
-                            textScale, width, height, SDL_Color{160, 160, 170, 255});
-
-            // ---- leaderboard: current run, longest first ----
-            const float panelX = 1450.0f, panelY = 30.0f, rowH = 30.0f;
-            drawWorldRect(renderer, {panelX, panelY, 440.0f, 48.0f + rowH * static_cast<float>(leaderboard.size())},
-                          SDL_Color{10, 10, 12, 190}, width, height);
-            drawTextAtWorld(renderer, {panelX + 16.0f, panelY + 12.0f}, "LEADERBOARD (current run)", textScale,
-                            width, height, SDL_Color{255, 210, 120, 255});
-            for (std::size_t i = 0; i < leaderboard.size(); ++i) {
-                const LeaderboardRow& row = leaderboard[i];
-                std::string line = std::to_string(i + 1) + ". P" + std::to_string(row.id) + (row.self ? "*" : " ") +
-                                   "  " + formatSeconds(row.seconds);
-                if (!row.alive) line += "  caught";
-                else if (row.paused) line += "  paused";
-                if (row.speed < 0.99 || row.speed > 1.01) line += "  " + formatSpeed(row.speed);
-                const SDL_Color c = row.self ? SDL_Color{255, 230, 120, 255}
-                                  : row.alive ? SDL_Color{235, 235, 240, 255}
-                                              : SDL_Color{140, 140, 150, 255};
-                drawTextAtWorld(renderer, {panelX + 16.0f, panelY + 44.0f + rowH * static_cast<float>(i)}, line,
-                                textScale, width, height, c);
-            }
-
-            // ---- caught banner (only on the caught player's own screen) ----
-            // The field is not covered: other players keep playing, and our
-            // survivor simply stays on the field, drawn red. The banner's pulse
-            // follows the caught timeline (game time), so it pauses with us.
+            // ---- game over: this client's screen goes red (other players are unaffected) ----
+            // The red fades in over half a second of GAME time, measured by
+            // the caught timeline (a local timeline starting at the moment of
+            // death), so it also pauses and changes speed with the game.
             if (!alive) {
-                const double ms = caught ? static_cast<double>(caught->getTime()) : 0.0;
-                const float pulse = 0.5f + 0.5f * static_cast<float>(std::sin(ms / 250.0));
-                const SDL_FRect banner{kWorldWidth * 0.5f - 330.0f, 130.0f, 660.0f, 56.0f};
-                drawWorldRect(renderer, banner, SDL_Color{120, 10, 10, static_cast<Uint8>(150 + pulse * 90)},
-                              width, height);
-                drawTextAtWorld(renderer, {banner.x + 24.0f, banner.y + 18.0f},
-                                "CAUGHT! You survived " + formatSeconds(finalSeconds) + " - press R to restart",
-                                textScale, width, height);
+                const double ms = caught ? static_cast<double>(caught->getTime()) : 500.0;
+                const float fade = static_cast<float>(std::min(ms / 500.0, 1.0));
+                drawWorldRect(renderer, fullWorld, SDL_Color{190, 0, 0, static_cast<Uint8>(fade * 230.0f)}, width,
+                              height);
             }
+
+            // ---- paused: dim the screen ----
             if (app.isPaused()) {
                 drawWorldRect(renderer, fullWorld, SDL_Color{0, 0, 0, 120}, width, height);
-                drawTextAtWorld(renderer, {kWorldWidth * 0.5f - 130.0f, kWorldHeight * 0.45f},
-                                "PAUSED - press P", textScale * 1.5f, width, height);
             }
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         });

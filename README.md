@@ -147,7 +147,7 @@ cd build && ctest --output-on-failure
 
 ## Vampire Survivors (multiplayer)
 
-`chandhra_game` is Chandhra's individual game for Project 2. Every player is a survivor in the same graveyard and sees every other survivor. Two shared bats chase the nearest player who is alive and not paused. Each player has their own run: when a bat catches you, only you are out. Your survivor stays still on the field, drawn red, and a banner appears on your screen only, until you press R. A leaderboard ranks everyone by the survival time of their current run.
+`chandhra_game` is Chandhra's individual game for Project 2. Every player is a survivor in the same graveyard and sees every other survivor. Two shared bats chase the nearest player who is alive and not paused. Being caught ends that player's game: they lose control, their survivor stays where it was caught (tinted red for everyone), and only their own screen turns red. The others keep playing. There is no text on screen; a caught player's survival time is printed in their terminal.
 
 | Mode | Server | Each player |
 |---|---|---|
@@ -155,17 +155,19 @@ cd build && ctest --output-on-failure
 | Hybrid peer-to-peer (Section 5, option 1) | `./build/chandhra_server.exe --p2p` | `./build/chandhra_game.exe --p2p` |
 | Single player, no server | none | `./build/chandhra_game.exe --offline` |
 
-Across laptops, add `--host <server IP>` (and `--advertise <this laptop's IP>` in peer mode). Controls: WASD/arrows move, Space hop, R restart after being caught, **P** pause, **1/2/3** speed 0.5x/1x/2x, O scaling, Esc quit.
+Across laptops, add `--host <server IP>` (and `--advertise <this laptop's IP>` in peer mode). Controls: WASD/arrows move, Space hop, **P** pause, **1/2/3** speed 0.5x/1x/2x, O scaling, Esc quit.
 
 How the sections appear in the game:
 
-- **Section 1:** the survivor, hop, and bat wings move by game-time dt, so P and 1/2/3 (through the Homework 1 input system) change them without touching any object. Two local timelines: the survival timer (anchored to real time and paused with the game, so a faster player cannot earn time faster against the shared bats) and the caught banner's pulse (anchored to game time, starting at the moment of death).
+- **Section 1:** the survivor, hop, and bat wings move by game-time dt, so P and 1/2/3 (through the Homework 1 input system) change them without touching any object. Two local timelines: the survival timer (anchored to real time and paused with the game, so a faster player cannot earn time faster against the shared bats) and the caught timeline (anchored to game time, starting at the moment of death), which fades the caught player's screen to red.
 - **Section 2:** the headless `chandhra_server` uses the engine's `GameServer` and plugs in the bat simulation through its simulation hook; each client is one player.
-- **Section 3:** each frame runs two tasks in parallel with `FrameScheduler`: the world (bats, other players, leaderboard) on the main thread, and keyboard input with survivor movement on a worker.
-- **Section 4:** each client's messages follow its own game time, while the bats follow the server's timeline and move at the same speed for everyone. Bats ignore paused players; the game calls `sendNow()` on pause, un-pause, caught, and restart, so the server learns at once.
+- **Section 3:** each frame runs two tasks in parallel with `FrameScheduler`: the world (bats, other players) on the main thread, and keyboard input with survivor movement on a worker.
+- **Section 4:** each client's messages follow its own game time, while the bats follow the server's timeline and move at the same speed for everyone. Bats ignore paused players; the game calls `sendNow()` on pause, un-pause, and caught, so the server learns at once.
 - **Section 5 (option 1):** survivors go directly between peers; the server still runs the bats, using the positions peers send it.
 
-Files: `games/chandhra_game/VampireWorld` (rules shared by client and server: level, player status, bat AI), `VampireEntities.hpp` (drawing), `VampireSurvivors.cpp` (client), `VampireServer.cpp` (server). Tests: `vampire_world_tests`.
+Files: `games/chandhra_game/VampireWorld` (rules shared by client and server: level, player status, bat AI), `VampireEntities.hpp` (sprites), `VampireSurvivors.cpp` (client), `VampireServer.cpp` (server). Tests: `vampire_world_tests`.
+
+Sprites: survivors use the Nyx idle sheet (`darkworld_enemy_nyx_idle.png`, 8 frames) and the two enemies use the Bigfella idle sheet (`darkworld_enemy_bigfella_idle.png`, 3 frames), from the CSC481 sprite selector, in `games/chandhra_game/assets/` (the build copies them next to the executable). Empty space around each character is trimmed automatically, and the animation runs on game time, so it pauses and follows the speed keys. They are loaded with SDL3_image: `pacman -S --needed mingw-w64-x86_64-sdl3-image`. When sending the game to another machine, include the `assets` folder.
 
 ## Attribution
 
