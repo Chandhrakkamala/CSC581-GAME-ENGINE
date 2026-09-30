@@ -182,6 +182,31 @@ void lateJoinerAndLeaverAreHandled() {
     expect(waitFor([&] { return runner.server().clientCount() == 1; }), "server drops the client");
 }
 
+// ---------------------------------------------------------------- paused clients
+
+// A paused client sends nothing on its game-time schedule, but the server
+// must still learn about changes (e.g. that it paused): heartbeats carry the
+// state, and sendNow() pushes it immediately.
+void pausedClientStateStillReachesOthers() {
+    ServerRunner runner(ServerMode::ClientServer, 28800);
+    TestPlayer paused(false, 28800), watcher(false, 28800);
+    paused.moveTo(10, 10);
+    watcher.moveTo(20, 20);
+    expect(waitFor([&] { return watcher.sees(paused.session->localId(), 10); }), "initial state arrives");
+
+    paused.game.pause();
+    paused.moveTo(33, 10);  // a change made while game time is frozen
+    expect(waitFor([&] { return watcher.sees(paused.session->localId(), 33); }, 1500ms),
+           "heartbeats carry the paused client's latest state");
+
+    paused.moveTo(44, 10);
+    paused.session->sendNow();
+    expect(waitFor([&] { return watcher.sees(paused.session->localId(), 44); }, 250ms),
+           "sendNow() delivers it without waiting for a heartbeat");
+    std::this_thread::sleep_for(1100ms);  // the rate covers the last second: let pre-pause sends age out
+    expect(paused.sendRate() == 0, "neither counts toward the Section 4 send rate");
+}
+
 // ---------------------------------------------------------------- Section 4
 
 void clientSpeedChangesOnlyItsOwnMessageRate() {
@@ -316,6 +341,7 @@ int main() {
         {"S2: three clients replicate movement", clientServerReplicatesThreeClients},
         {"S2: late join and leave", lateJoinerAndLeaverAreHandled},
         {"S4: client speed changes only its own rate", clientSpeedChangesOnlyItsOwnMessageRate},
+        {"S4: paused client's state still reaches others", pausedClientStateStillReachesOthers},
         {"S5.1: hybrid peers exchange players directly", hybridPeersExchangePlayersDirectly},
         {"S5.1: hybrid server simulation sees players", hybridServerSimulationSeesPlayersWithoutRelaying},
 #ifdef ENGINE_DECENTRALIZED_P2P

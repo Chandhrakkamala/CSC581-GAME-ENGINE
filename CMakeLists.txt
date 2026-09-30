@@ -74,8 +74,21 @@ add_executable(raghav_game
 )
 target_link_libraries(raghav_game PRIVATE game_engine relic_run_state)
 
-add_executable(chandhra_game games/chandhra_game/VampireSurvivors.cpp)
-target_link_libraries(chandhra_game PRIVATE game_engine)
+# Vampire Survivors (multiplayer): game rules shared by client and server,
+# the SDL client, and the headless server. Needs the networking module.
+if(TARGET game_engine_net)
+    add_library(chandhra_world games/chandhra_game/VampireWorld.cpp)
+    target_include_directories(chandhra_world PUBLIC games/chandhra_game)
+    target_link_libraries(chandhra_world PUBLIC game_engine_net)
+
+    add_executable(chandhra_game games/chandhra_game/VampireSurvivors.cpp)
+    target_link_libraries(chandhra_game PRIVATE chandhra_world)
+
+    add_executable(chandhra_server games/chandhra_game/VampireServer.cpp)
+    target_link_libraries(chandhra_server PRIVATE chandhra_world)
+else()
+    message(STATUS "Vampire Survivors skipped: it needs ENGINE_WITH_NETWORKING=ON")
+endif()
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

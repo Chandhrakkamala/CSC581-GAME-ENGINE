@@ -21,6 +21,8 @@ struct SessionConfig {
     // at all while paused.
     int64_t sendIntervalGameUs = 16'000;
     // Heartbeats keep a paused client connected (measured in REAL time).
+    // They carry the latest local state, so the server still learns about
+    // changes made while this client's game time is frozen.
     int64_t heartbeatIntervalMs = 500;
     // Peer-to-peer (hybrid): how often a peer also sends its own state to the
     // server, so server-owned objects can react to players (REAL time).
@@ -53,6 +55,11 @@ public:
 
     // The game writes its own character; the network thread sends it.
     virtual void setLocalState(const EntityState& state) = 0;
+    // Sends the current local state as soon as possible, outside the regular
+    // game-time schedule. For important changes (e.g. paused, caught, restarted)
+    // that must not wait: a paused game sends nothing on its game-time schedule.
+    // Not counted in the Section 4 send rate.
+    virtual void sendNow() = 0;
     // Everything else: other players and shared objects such as platforms.
     virtual std::vector<EntityState> remoteEntities() = 0;
 

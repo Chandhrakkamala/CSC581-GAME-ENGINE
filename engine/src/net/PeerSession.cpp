@@ -72,6 +72,8 @@ public:
         localState_ = state;
     }
 
+    void sendNow() override { sendNow_ = true; }
+
     std::vector<EntityState> remoteEntities() override {
         std::vector<EntityState> result;
 #ifdef ENGINE_DECENTRALIZED_P2P
@@ -413,7 +415,8 @@ private:
             const int64_t gameNow = gameTime_->getTime();
             const bool due = gameNow - lastSendGameUs >= config_.sendIntervalGameUs;
             const bool refresh = realMs() - lastPublishMs >= config_.heartbeatIntervalMs;
-            if (due || refresh) {
+            const bool urgent = sendNow_.exchange(false);
+            if (due || refresh || urgent) {
                 std::optional<EntityState> state;
                 {
                     std::lock_guard<std::mutex> lock(m_);
@@ -439,7 +442,7 @@ private:
             // thread waits on this; other peers are never held up by it.
             const int64_t serverInterval =
                 config_.decentralized ? config_.heartbeatIntervalMs : config_.serverUpdateIntervalMs;
-            if (realMs() - lastServerUpdateMs >= serverInterval) {
+            if (urgent || realMs() - lastServerUpdateMs >= serverInterval) {
                 const bool ok = updateServer(context, ++serverSeq);
                 lastServerUpdateMs = realMs();
                 std::lock_guard<std::mutex> lock(m_);
@@ -467,6 +470,7 @@ private:
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<uint32_t> id_{0};
+    std::atomic<bool> sendNow_{false};
 
     // Network-thread-only state.
     int channelPort_ = 0, peerPort_ = 0, timePort_ = 0;

@@ -52,6 +52,8 @@ public:
         localState_ = state;
     }
 
+    void sendNow() override { sendNow_ = true; }
+
     std::vector<EntityState> remoteEntities() override {
         const uint32_t self = id_.load();
         std::lock_guard<std::mutex> lock(m_);
@@ -186,7 +188,12 @@ private:
             const uint32_t id = id_.load();
 
             const bool due = gameNow - lastSendGameUs >= config_.sendIntervalGameUs;
-            if (due || resendState) {
+            const bool urgent = sendNow_.exchange(false);
+            // Heartbeats (real time) also carry our state: while our game time
+            // is frozen (paused) nothing is sent on the schedule, and the server
+            // must still learn that we paused.
+            const bool heartbeatDue = nowMs - lastMessageMs >= config_.heartbeatIntervalMs;
+            if (due || resendState || urgent || heartbeatDue) {
                 std::optional<EntityState> state;
                 {
                     std::lock_guard<std::mutex> lock(m_);
@@ -209,12 +216,13 @@ private:
                     if (gameNow - lastSendGameUs > 4 * config_.sendIntervalGameUs) lastSendGameUs = gameNow;
                 }
             }
-            if (!outgoing && nowMs - lastMessageMs >= config_.heartbeatIntervalMs) {
+            if (!outgoing && heartbeatDue) {  // no state yet: plain heartbeat
                 outgoing = std::string(msg::Heartbeat) + " " + std::to_string(id);
             }
 
             if (outgoing) {
                 const bool isState = outgoing->rfind(msg::State, 0) == 0;
+                const bool scheduled = isState && due;  // only these count toward the Section 4 rate
                 const Reply reply = request(context, *outgoing);
                 // A paused client sends its state only once, so a lost state
                 // message must be retried or the client would stay invisible.
@@ -223,7 +231,7 @@ private:
                 if (reply == Reply::Ok) {
                     lastReplyMs = realMs();
                     lastMessageMs = nowMs;
-                    if (isState) recordSend();
+                    if (scheduled) recordSend();
                 } else if (reply == Reply::Unknown || realMs() - lastReplyMs > kRejoinAfterMs) {
                     // The server forgot us (e.g. it restarted), or has been
                     // silent for a long time: start over with a fresh join.
@@ -252,6 +260,7 @@ private:
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<uint32_t> id_{0};
+    std::atomic<bool> sendNow_{false};
 
     // Network-thread-only state.
     int channelPort_ = 0;

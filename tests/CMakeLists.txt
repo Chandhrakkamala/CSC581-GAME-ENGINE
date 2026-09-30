@@ -61,3 +61,15 @@ if(TARGET game_engine_net)
         )
     endif()
 endif()
+
+# Vampire Survivors game rules (bats, player status). No networking or window.
+if(TARGET chandhra_world)
+    add_executable(vampire_world_tests VampireWorldTests.cpp)
+    target_link_libraries(vampire_world_tests PRIVATE chandhra_world)
+    add_test(NAME vampire_world_tests COMMAND vampire_world_tests)
+    if(WIN32)
+        set_tests_properties(vampire_world_tests PROPERTIES
+            ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}"
+        )
+    endif()
+endif()

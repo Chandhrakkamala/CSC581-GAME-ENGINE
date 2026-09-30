@@ -66,7 +66,7 @@ Resize a window and press `P` to compare pixel and proportional scaling. In Reli
 - Generic AABB detection: `Collision.hpp`, `Collision.cpp`
 - Pixel/proportional rendering: `Scaling.hpp`, `Scaling.cpp`
 
-`raghav_game` is the rectangle-based Relic Run implementation. It is an original, finite Level 1-style platform room inspired by the structure of Dangerous Dave: collect the required golden relic from the high tier, avoid fire and a patrolling enemy, then reach the unlocked exit. Fifteen optional jewels are spread across five elevated tiers and increase the visible score, but are not required for completion. The room uses 20 deliberate brick and amber platforms. The penultimate tier has five balanced platforms, including a centered block and jewel platforms at both outer edges, while the tier below has four blocks that support the climb. One centered long amber shelf is reserved for the moving enemy. Reset restores the player, hazards, relic, exit, jewels, and score. A muted brick-red frame, amber stone platforms, and high-contrast simple shapes deliberately evoke an early arcade-platform presentation while keeping the game asset-free for Milestone 1. It demonstrates the required entity types, selective gravity, controls, landing, hazard reset, a finite ending, and scaling. `chandhra_game` remains a separate scaffold for Chandhra's individual game. Both still require the manual rubric checks before either is described as a complete individual submission.
+`raghav_game` is the rectangle-based Relic Run implementation. It is an original, finite Level 1-style platform room inspired by the structure of Dangerous Dave: collect the required golden relic from the high tier, avoid fire and a patrolling enemy, then reach the unlocked exit. Fifteen optional jewels are spread across five elevated tiers and increase the visible score, but are not required for completion. The room uses 20 deliberate brick and amber platforms. The penultimate tier has five balanced platforms, including a centered block and jewel platforms at both outer edges, while the tier below has four blocks that support the climb. One centered long amber shelf is reserved for the moving enemy. Reset restores the player, hazards, relic, exit, jewels, and score. A muted brick-red frame, amber stone platforms, and high-contrast simple shapes deliberately evoke an early arcade-platform presentation while keeping the game asset-free for Milestone 1. It demonstrates the required entity types, selective gravity, controls, landing, hazard reset, a finite ending, and scaling. `chandhra_game` is Vampire Survivors, a multiplayer survival game described under "Vampire Survivors (multiplayer)" below. Both still require the manual rubric checks before either is described as a complete individual submission.
 
 ## Project 2: Time and Networking Foundations
 
@@ -105,7 +105,7 @@ Files: `engine/thread/FrameScheduler`, `Guarded`.
 
 ### Section 4: Asynchronicity
 
-The server gives every client its own thread and its own REQ/REP socket (no ROUTER/DEALER), so a slow client only makes its own thread wait. Each client sends its state once per 16 ms of its own game time on a drift-free schedule: at 2x it sends twice as often, at 0.5x half as often, and while paused only heartbeats that keep it connected. Moving platforms are computed on the server's timeline, so they are in the same place for every client no matter how fast any client runs. Undelivered state is re-sent, and the server opens each client's port before replying to its join.
+The server gives every client its own thread and its own REQ/REP socket (no ROUTER/DEALER), so a slow client only makes its own thread wait. Each client sends its state once per 16 ms of its own game time on a drift-free schedule: at 2x it sends twice as often, at 0.5x half as often, and while paused only heartbeats that keep it connected. Moving platforms are computed on the server's timeline, so they are in the same place for every client no matter how fast any client runs. Undelivered state is re-sent, and the server opens each client's port before replying to its join. Heartbeats carry the latest state, and games can call `sendNow()` for important changes, so a paused client (which sends nothing on its game-time schedule) still reports that it paused.
 
 Files: `engine/net/GameServer` (client threads), `ClientSession`.
 
@@ -144,6 +144,28 @@ cd build && ctest --output-on-failure
 ### Ports
 
 5555 join, 5556 server publish, 5600+id per-client channel, 5700+id peer publish, 5800+id peer clock sync. Only one server can run at a time with the default ports.
+
+## Vampire Survivors (multiplayer)
+
+`chandhra_game` is Chandhra's individual game for Project 2. Every player is a survivor in the same graveyard and sees every other survivor. Two shared bats chase the nearest player who is alive and not paused. Each player has their own run: when a bat catches you, only you are out. Your survivor stays still on the field, drawn red, and a banner appears on your screen only, until you press R. A leaderboard ranks everyone by the survival time of their current run.
+
+| Mode | Server | Each player |
+|---|---|---|
+| Client-server (Sections 2, 4) | `./build/chandhra_server.exe` | `./build/chandhra_game.exe` |
+| Hybrid peer-to-peer (Section 5, option 1) | `./build/chandhra_server.exe --p2p` | `./build/chandhra_game.exe --p2p` |
+| Single player, no server | none | `./build/chandhra_game.exe --offline` |
+
+Across laptops, add `--host <server IP>` (and `--advertise <this laptop's IP>` in peer mode). Controls: WASD/arrows move, Space hop, R restart after being caught, **P** pause, **1/2/3** speed 0.5x/1x/2x, O scaling, Esc quit.
+
+How the sections appear in the game:
+
+- **Section 1:** the survivor, hop, and bat wings move by game-time dt, so P and 1/2/3 (through the Homework 1 input system) change them without touching any object. Two local timelines: the survival timer (anchored to real time and paused with the game, so a faster player cannot earn time faster against the shared bats) and the caught banner's pulse (anchored to game time, starting at the moment of death).
+- **Section 2:** the headless `chandhra_server` uses the engine's `GameServer` and plugs in the bat simulation through its simulation hook; each client is one player.
+- **Section 3:** each frame runs two tasks in parallel with `FrameScheduler`: the world (bats, other players, leaderboard) on the main thread, and keyboard input with survivor movement on a worker.
+- **Section 4:** each client's messages follow its own game time, while the bats follow the server's timeline and move at the same speed for everyone. Bats ignore paused players; the game calls `sendNow()` on pause, un-pause, caught, and restart, so the server learns at once.
+- **Section 5 (option 1):** survivors go directly between peers; the server still runs the bats, using the positions peers send it.
+
+Files: `games/chandhra_game/VampireWorld` (rules shared by client and server: level, player status, bat AI), `VampireEntities.hpp` (drawing), `VampireSurvivors.cpp` (client), `VampireServer.cpp` (server). Tests: `vampire_world_tests`.
 
 ## Attribution
 
