@@ -120,9 +120,6 @@ void RelicRun::update(float deltaSeconds) {
         app_.stop();
         return;
     }
-    if (engine::Input::isKeyJustPressed(SDL_SCANCODE_P)) {
-        engine::Scaling::toggleMode();
-    }
     if (engine::Input::isKeyJustPressed(SDL_SCANCODE_R)) {
         resetLevel();
         return;
@@ -130,9 +127,10 @@ void RelicRun::update(float deltaSeconds) {
     if (state_.completed()) return;
 
     if (updatePlayer(deltaSeconds)) return;
-    updatePatrol(deltaSeconds);
+    if (!networked_) updatePatrol(deltaSeconds);
 
-    if (engine::Collision::overlaps(player_, patrolEnemy_)) {
+    if ((!networked_ && engine::Collision::overlaps(player_, patrolEnemy_)) ||
+        (networked_ && remotePatrol_ && engine::Collision::overlaps(player_, *remotePatrol_))) {
         resetLevel();
         return;
     }
@@ -163,6 +161,15 @@ void RelicRun::update(float deltaSeconds) {
 }
 
 bool RelicRun::updatePlayer(float deltaSeconds) {
+    if (standingOn_ != 0) {
+        for (const MovingPlatform& platform : movingPlatforms_) {
+            if (platform.id == standingOn_) {
+                player_.x += platform.dx;
+                player_.y += platform.dy;
+                break;
+            }
+        }
+    }
     player_.velocityX = 0.0f;
     if (engine::Input::isKeyPressed(SDL_SCANCODE_A) ||
         engine::Input::isKeyPressed(SDL_SCANCODE_LEFT)) {
@@ -204,6 +211,7 @@ void RelicRun::updatePatrol(float deltaSeconds) {
 
 void RelicRun::resolvePlatformLandings(const SDL_FRect& previousBounds) {
     grounded_ = false;
+    standingOn_ = 0;
     const float previousBottom = previousBounds.y + previousBounds.h;
     const float currentBottom = player_.y + player_.height;
     for (const engine::Entity& platform : platforms_) {
@@ -219,11 +227,55 @@ void RelicRun::resolvePlatformLandings(const SDL_FRect& previousBounds) {
             return;
         }
     }
+    for (const MovingPlatform& platform : movingPlatforms_) {
+        const SDL_FRect bounds = platform.entity.bounds();
+        const bool horizontallyOverlaps = player_.x < bounds.x + bounds.w &&
+                                          player_.x + player_.width > bounds.x;
+        const bool landedOnTop = player_.velocityY >= 0.0f &&
+                                 previousBottom <= bounds.y + 2.0f && currentBottom >= bounds.y;
+        if (horizontallyOverlaps && landedOnTop) {
+            player_.y = bounds.y - player_.height;
+            player_.velocityY = 0.0f;
+            grounded_ = true;
+            standingOn_ = platform.id;
+            return;
+        }
+    }
+}
+
+void RelicRun::setPlayerId(uint32_t id) {
+    if (id == 0 || id == playerId_) return;
+    playerId_ = id;
+    const std::array<SDL_Color, 4> colors{{kExplorer, {255, 130, 215, 255},
+                                            {170, 255, 110, 255}, {255, 210, 100, 255}}};
+    player_.color = colors[(id - 1) % colors.size()];
+    player_.x = kPlayerSpawnX + static_cast<float>((id - 1) % 5) * 75.0f;
+    player_.y = kPlayerSpawnY;
+    player_.velocityX = player_.velocityY = 0.0f;
+    grounded_ = true;
+}
+
+void RelicRun::setRemoteWorld(std::vector<engine::Entity> players,
+                              std::vector<MovingPlatform> platforms,
+                              std::optional<engine::Entity> patrol) {
+    networked_ = true;
+    for (MovingPlatform& next : platforms) {
+        for (const MovingPlatform& old : movingPlatforms_) {
+            if (next.id == old.id) {
+                next.dx = next.entity.x - old.entity.x;
+                next.dy = next.entity.y - old.entity.y;
+                break;
+            }
+        }
+    }
+    remotePlayers_ = std::move(players);
+    movingPlatforms_ = std::move(platforms);
+    remotePatrol_ = std::move(patrol);
 }
 
 void RelicRun::resetLevel() {
     state_.reset();
-    player_.x = kPlayerSpawnX;
+    player_.x = kPlayerSpawnX + static_cast<float>(playerId_ == 0 ? 0 : (playerId_ - 1) % 5) * 75.0f;
     player_.y = kPlayerSpawnY;
     player_.velocityX = 0.0f;
     player_.velocityY = 0.0f;
@@ -235,6 +287,7 @@ void RelicRun::resetLevel() {
         jewels_[index].color = kJewelColors[index % kJewelColors.size()];
     }
     grounded_ = true;
+    standingOn_ = 0;
 }
 
 void RelicRun::render(SDL_Renderer* renderer, int windowWidth, int windowHeight) const {
@@ -247,6 +300,9 @@ void RelicRun::render(SDL_Renderer* renderer, int windowWidth, int windowHeight)
     fillRect(renderer, {1826.0f, 145.0f, 64.0f, 835.0f}, kRoomFrame, windowWidth, windowHeight);
     for (const engine::Entity& platform : platforms_) {
         platform.render(renderer, windowWidth, windowHeight);
+    }
+    for (const MovingPlatform& platform : movingPlatforms_) {
+        platform.entity.render(renderer, windowWidth, windowHeight);
     }
     for (const engine::Entity& fire : fireHazards_) {
         fire.render(renderer, windowWidth, windowHeight);
@@ -261,7 +317,14 @@ void RelicRun::render(SDL_Renderer* renderer, int windowWidth, int windowHeight)
             jewel.render(renderer, windowWidth, windowHeight);
         }
     }
-    patrolEnemy_.render(renderer, windowWidth, windowHeight);
+    if (networked_) {
+        if (remotePatrol_) remotePatrol_->render(renderer, windowWidth, windowHeight);
+    } else {
+        patrolEnemy_.render(renderer, windowWidth, windowHeight);
+    }
+    for (const engine::Entity& remote : remotePlayers_) {
+        remote.render(renderer, windowWidth, windowHeight);
+    }
     player_.render(renderer, windowWidth, windowHeight);
     renderHud(renderer, windowWidth, windowHeight);
     if (state_.completed()) {
@@ -282,7 +345,7 @@ void RelicRun::renderHud(SDL_Renderer* renderer, int windowWidth, int windowHeig
     debugText(renderer, {90.0f, 45.0f}, relicText, state_.hasRelic() ? kDoorUnlocked : kRelic, windowWidth, windowHeight);
     debugText(renderer, {900.0f, 45.0f}, scoreText, kJewelCyan, windowWidth, windowHeight);
     debugText(renderer, {1510.0f, 45.0f}, scaleText, {210, 220, 225, 255}, windowWidth, windowHeight);
-    debugText(renderer, {70.0f, 105.0f}, "A/D OR ARROWS: MOVE   SPACE/W: JUMP   R: RESET", {190, 194, 200, 255}, windowWidth, windowHeight);
+    debugText(renderer, {70.0f, 105.0f}, "A/D MOVE  SPACE JUMP  R RESET  P PAUSE  1/2/3 SPEED  O SCALE", {190, 194, 200, 255}, windowWidth, windowHeight);
 }
 
 void RelicRun::renderCompletionOverlay(SDL_Renderer* renderer, int windowWidth, int windowHeight) const {

@@ -68,6 +68,33 @@ Resize a window and press `P` to compare pixel and proportional scaling. In Reli
 
 `raghav_game` is the rectangle-based Relic Run implementation. It is an original, finite Level 1-style platform room inspired by the structure of Dangerous Dave: collect the required golden relic from the high tier, avoid fire and a patrolling enemy, then reach the unlocked exit. Fifteen optional jewels are spread across five elevated tiers and increase the visible score, but are not required for completion. The room uses 20 deliberate brick and amber platforms. The penultimate tier has five balanced platforms, including a centered block and jewel platforms at both outer edges, while the tier below has four blocks that support the climb. One centered long amber shelf is reserved for the moving enemy. Reset restores the player, hazards, relic, exit, jewels, and score. A muted brick-red frame, amber stone platforms, and high-contrast simple shapes deliberately evoke an early arcade-platform presentation while keeping the game asset-free for Milestone 1. It demonstrates the required entity types, selective gravity, controls, landing, hazard reset, a finite ending, and scaling. `chandhra_game` is Vampire Survivors, a multiplayer survival game described under "Vampire Survivors (multiplayer)" below. Both still require the manual rubric checks before either is described as a complete individual submission.
 
+## Relic Run (multiplayer)
+
+`raghav_game` remains the offline game. The networked individual game has a
+separate SDL client and a headless server. Its explorers travel through the
+same level; the server owns one moving platform and the patrol enemy. Each
+player's jewels, relic, and exit progress belong to that player's own run.
+
+| Mode | Server terminal | Each client terminal |
+|---|---|---|
+| Client-server | `./build/raghav_server.exe` | `./build/raghav_multiplayer.exe` |
+| Hybrid peer-to-peer | `./build/raghav_server.exe --p2p` | `./build/raghav_multiplayer.exe --p2p` |
+
+Open three client processes to demonstrate three players. Controls: A/D or
+arrows move, Space/W/Up jump, R resets your run, P pauses your game time,
+1/2/3 select 0.5x/1x/2x, O changes render scaling, and Escape quits.
+The multiplayer client uses two frame tasks: local gameplay on the main
+thread and network snapshot retrieval on a worker. The engine's network
+session runs on its own background thread.
+
+For two laptops on the same network, run the server on one laptop, then launch
+each client with `--host SERVER_IP`. In hybrid peer mode, also give each client
+`--advertise THIS_LAPTOP_IP`; `localhost` only works when all peers are on the
+same laptop. Both laptops must build the same commit, use the same network
+mode, and allow the server and peer TCP ports through the private-network
+firewall. The default ports are listed below. A single server can host clients
+from both laptops; do not start two servers on the same ports.
+
 ## Project 2: Time and Networking Foundations
 
 Everything is in the shared engine. A small demo (`demo/`) shows every section working; the individual games can adopt the same engine pieces.
@@ -177,3 +204,7 @@ Project 2 used the following course-provided materials:
 - **[CSC481-581-M4](https://github.com/AlexanderCard/CSC481-581-M4)** (networking): used as the reference for the networking module. The REQ/REP (client to server) and PUB/SUB (server to clients) patterns, the join and publish ports 5555/5556, cppzmq socket usage, and the CMake discovery of ZeroMQ (libzmq through pkg-config, locating `zmq.hpp`) follow this starter.
 - **[CSC481-581-M5](https://github.com/AlexanderCard/CSC481-581-M5)** (time management): consulted as a reference; no code was used directly. The engine's `Timeline` follows the design in Lecture 06 (anchor, tic, pause, mutex). The M5 clock demo, which accumulates scaled frame deltas, showed why changing speed must not recompute time from the start, which informed the jump-free tic change (`Timeline::changeTic`).
 - **[CSC481-581-M6](https://github.com/AlexanderCard/CSC481-581-M6)** (multithreading): used for practice with multithreading (atomics, a job system, a networking thread); no code from it is used directly in the engine.
+
+The Relic Run multiplayer integration, its run instructions, and the mid-tic
+timeline correction were developed with OpenAI Codex assistance. Review and
+test generated changes before submission, and retain required attribution.
