@@ -32,3 +32,32 @@ if(WIN32)
         ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}"
     )
 endif()
+
+# Project 2 engine tests: time, threading, and (if built) message encoding.
+add_executable(project2_engine_tests Project2EngineTests.cpp)
+target_link_libraries(project2_engine_tests PRIVATE game_engine)
+if(TARGET game_engine_net)
+    target_link_libraries(project2_engine_tests PRIVATE game_engine_net)
+    target_compile_definitions(project2_engine_tests PRIVATE ENGINE_TESTS_WITH_NETWORKING)
+endif()
+
+add_test(NAME project2_engine_tests COMMAND project2_engine_tests)
+
+if(WIN32)
+    set_tests_properties(project2_engine_tests PROPERTIES
+        ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}"
+    )
+endif()
+
+# End-to-end networking tests: a real server and clients over localhost TCP.
+if(TARGET game_engine_net)
+    add_executable(project2_network_tests Project2NetworkTests.cpp)
+    target_link_libraries(project2_network_tests PRIVATE game_engine_net)
+    add_test(NAME project2_network_tests COMMAND project2_network_tests)
+    set_tests_properties(project2_network_tests PROPERTIES TIMEOUT 120)
+    if(WIN32)
+        set_tests_properties(project2_network_tests PROPERTIES
+            ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}"
+        )
+    endif()
+endif()

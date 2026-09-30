@@ -1,5 +1,9 @@
 #pragma once
+#include "engine/time/FrameTiming.hpp"
+#include "engine/time/Timeline.hpp"
+
 #include <SDL3/SDL.h>
+#include <cstddef>
 #include <functional>
 #include <string>
 
@@ -14,6 +18,10 @@ public:
     Engine& operator=(Engine&&) = delete;
 
     bool initialize();
+
+    // Runs the game loop. `update` receives the frame delta in seconds of
+    // GAME time: it is 0 while paused and scaled by the time scale, so any
+    // object moving by velocity * dt pauses and changes speed automatically.
     bool run(const std::function<void(float)>& update,
              const std::function<void(SDL_Renderer*, int, int)>& render);
     void stop();
@@ -21,6 +29,29 @@ public:
 
     bool isInitialized() const noexcept;
     const std::string& lastError() const noexcept;
+
+    // ---- Time (Project 2, Section 1) ----
+    // Real time: nanoseconds from the high-resolution system clock.
+    // Game time: microseconds, anchored to real time; pausable and scalable.
+    // Games may anchor their own local timelines to gameTimeline().
+    time::Timeline& realTimeline() noexcept { return realTime_; }
+    time::Timeline& gameTimeline() noexcept { return gameTime_; }
+
+    void pause();
+    void unpause();
+    void togglePause();
+    bool isPaused();
+
+    // Speed multiplier for game time, e.g. 0.5, 1.0, 2.0 (0.25 to 4.0 allowed).
+    bool setTimeScale(double scale);
+    double timeScale();
+
+    // Largest frame delta passed to update(), in seconds (spike protection).
+    void setMaxDelta(float seconds) noexcept { maxDeltaSeconds_ = seconds; }
+    // Moving-average window for frame deltas; 1 disables smoothing.
+    void setDeltaSmoothing(std::size_t window) { smoother_.setWindow(window); }
+    // "Do not exceed" frame rate; 0 disables governing.
+    void setMaxFrameRate(int hz) { governor_.setTargetHz(hz); }
 
 private:
     bool fail(const std::string& operation);
@@ -33,5 +64,11 @@ private:
     bool sdlVideoInitialized_ = false;
     bool running_ = false;
     std::string lastError_;
+
+    time::Timeline realTime_;
+    time::Timeline gameTime_;
+    time::DeltaSmoother smoother_{1};
+    time::FrameGovernor governor_;
+    float maxDeltaSeconds_ = 0.1f;
 };
 }

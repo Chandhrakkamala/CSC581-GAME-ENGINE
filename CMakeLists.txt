@@ -14,12 +14,56 @@ if(WIN32)
     get_filename_component(MINGW_RUNTIME_DIRECTORY "${CMAKE_CXX_COMPILER}" DIRECTORY)
 endif()
 
+find_package(Threads REQUIRED)
+
 add_library(game_engine
     engine/src/Engine.cpp engine/src/Entity.cpp engine/src/Physics.cpp
     engine/src/Input.cpp engine/src/Collision.cpp engine/src/Scaling.cpp
+    engine/src/HeadlessLoop.cpp
+    # Project 2, Section 1: time
+    engine/src/time/Clock.cpp engine/src/time/Timeline.cpp engine/src/time/FrameTiming.cpp
+    engine/src/time/Sleep.cpp
+    # Project 2, Section 3: multithreaded loop
+    engine/src/thread/FrameScheduler.cpp
 )
 target_include_directories(game_engine PUBLIC engine/include)
-target_link_libraries(game_engine PUBLIC SDL3::SDL3)
+target_link_libraries(game_engine PUBLIC SDL3::SDL3 Threads::Threads)
+if(WIN32)
+    target_link_libraries(game_engine PUBLIC winmm)  # timeBeginPeriod in Clock.cpp
+endif()
+
+# ---------------------------------------------------------------------------
+# Networking (Project 2, Sections 2, 4, 5). Separate target so the games still
+# build on a machine without ZeroMQ: configure with -DENGINE_WITH_NETWORKING=OFF.
+option(ENGINE_WITH_NETWORKING "Build the ZeroMQ networking module and demo" ON)
+option(ENGINE_DECENTRALIZED_P2P "Section 5 option 2: peers with no central authority" ON)
+
+if(ENGINE_WITH_NETWORKING)
+    # Same discovery that works for the course's M4 starter in MSYS2:
+    # libzmq through pkg-config, and the header-only cppzmq by locating zmq.hpp.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(ZMQ REQUIRED IMPORTED_TARGET libzmq)
+    find_path(CPPZMQ_INCLUDE_DIR zmq.hpp REQUIRED)
+
+    add_library(game_engine_net
+        engine/src/net/Message.cpp engine/src/net/Protocol.cpp
+        engine/src/net/ClientSession.cpp engine/src/net/PeerSession.cpp
+        engine/src/net/GameServer.cpp
+    )
+    target_include_directories(game_engine_net PUBLIC engine/include ${CPPZMQ_INCLUDE_DIR})
+    target_link_libraries(game_engine_net PUBLIC game_engine PkgConfig::ZMQ)
+
+    if(ENGINE_DECENTRALIZED_P2P)
+        target_sources(game_engine_net PRIVATE engine/src/net/WorldClock.cpp)
+        target_compile_definitions(game_engine_net PUBLIC ENGINE_DECENTRALIZED_P2P)
+    endif()
+
+    add_executable(net_demo_server demo/net_demo_server.cpp demo/DemoWorld.cpp)
+    target_link_libraries(net_demo_server PRIVATE game_engine_net)
+
+    add_executable(net_demo_client demo/net_demo_client.cpp demo/DemoWorld.cpp)
+    target_link_libraries(net_demo_client PRIVATE game_engine_net)
+endif()
 
 add_library(relic_run_state games/raghav_game/RelicRunState.cpp)
 target_include_directories(relic_run_state PUBLIC games/raghav_game)
