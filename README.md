@@ -22,7 +22,11 @@ Run these commands in **MSYS2 MinGW x64**:
 ```bash
 pacman -Syu
 pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-sdl3
+# Project 2 networking:
+pacman -S --needed mingw-w64-x86_64-zeromq mingw-w64-x86_64-cppzmq mingw-w64-x86_64-pkgconf
 ```
+
+Without ZeroMQ installed, configure with `-DENGINE_WITH_NETWORKING=OFF`: the engine and both games still build, only the networking module and demo are skipped.
 
 Then, from the repository root:
 
@@ -62,8 +66,116 @@ Resize a window and press `P` to compare pixel and proportional scaling. In Reli
 - Generic AABB detection: `Collision.hpp`, `Collision.cpp`
 - Pixel/proportional rendering: `Scaling.hpp`, `Scaling.cpp`
 
-`raghav_game` is the rectangle-based Relic Run implementation. It is an original, finite Level 1-style platform room inspired by the structure of Dangerous Dave: collect the required golden relic from the high tier, avoid fire and a patrolling enemy, then reach the unlocked exit. Fifteen optional jewels are spread across five elevated tiers and increase the visible score, but are not required for completion. The room uses 20 deliberate brick and amber platforms. The penultimate tier has five balanced platforms, including a centered block and jewel platforms at both outer edges, while the tier below has four blocks that support the climb. One centered long amber shelf is reserved for the moving enemy. Reset restores the player, hazards, relic, exit, jewels, and score. A muted brick-red frame, amber stone platforms, and high-contrast simple shapes deliberately evoke an early arcade-platform presentation while keeping the game asset-free for Milestone 1. It demonstrates the required entity types, selective gravity, controls, landing, hazard reset, a finite ending, and scaling. `chandhra_game` remains a separate scaffold for Chandhra's individual game. Both still require the manual rubric checks before either is described as a complete individual submission.
+`raghav_game` is the rectangle-based Relic Run implementation. It is an original, finite Level 1-style platform room inspired by the structure of Dangerous Dave: collect the required golden relic from the high tier, avoid fire and a patrolling enemy, then reach the unlocked exit. Fifteen optional jewels are spread across five elevated tiers and increase the visible score, but are not required for completion. The room uses 20 deliberate brick and amber platforms. The penultimate tier has five balanced platforms, including a centered block and jewel platforms at both outer edges, while the tier below has four blocks that support the climb. One centered long amber shelf is reserved for the moving enemy. Reset restores the player, hazards, relic, exit, jewels, and score. A muted brick-red frame, amber stone platforms, and high-contrast simple shapes deliberately evoke an early arcade-platform presentation while keeping the game asset-free for Milestone 1. It demonstrates the required entity types, selective gravity, controls, landing, hazard reset, a finite ending, and scaling. `chandhra_game` is Vampire Survivors, a multiplayer survival game described under "Vampire Survivors (multiplayer)" below. Both still require the manual rubric checks before either is described as a complete individual submission.
+
+## Project 2: Time and Networking Foundations
+
+Everything is in the shared engine. A small demo (`demo/`) shows every section working; the individual games can adopt the same engine pieces.
+
+### Running the demo (client-server)
+
+Start the server first, then any number of clients, each in its own MinGW64 terminal. Clients can be started or closed at any time.
+
+```bash
+./build/net_demo_server.exe      # terminal 1: headless server (Ctrl+C to stop)
+./build/net_demo_client.exe      # terminals 2, 3, 4...: one window per player
+```
+
+Controls: A/D or arrows move, Space/W jump, **P** pause, **1/2/3** speed 0.5x/1x/2x, O pixel/proportional scaling, Esc quit. The top-left HUD shows the client id, states sent per second, speed, and game time.
+
+To play across laptops on the same network, start clients with `--host <server IP>` (find it with `ipconfig` on the server laptop). On first launch Windows may ask whether to allow network access; allowing private networks is enough.
+
+### Section 1: Measuring and Representing Time
+
+Real time comes from the operating system's high-resolution counter (QueryPerformanceCounter on Windows), converted to nanoseconds with overflow-safe math, so it means the same on every device and will not wrap for ~292 years. The `Timeline` class follows Lecture 06: each timeline is anchored to a clock or another timeline, counts in whole tics, pauses and unpauses without losing position, and locks a mutex in every function. The engine owns a real-time timeline and a game timeline (microseconds; tic 1000 = 1x, 500 = 2x, 2000 = 0.5x) and passes game-time deltas to `update(dt)`, so anything that moves by velocity * dt pauses and changes speed without changes to any object. Changing speed rebases the timeline, so time never jumps. Frame spikes are handled with clamping, an optional moving average, and frame rate governing.
+
+Files: `engine/time/Clock`, `Timeline`, `FrameTiming`, `Sleep` (precise short sleeps on Windows, where ordinary sleeps can round up to ~15.6 ms). Engine API: `pause()`, `unpause()`, `togglePause()`, `setTimeScale()`, `gameTimeline()`.
+
+### Section 2: Client-Server
+
+A headless `GameServer` (no SDL window, run by `HeadlessLoop`) coordinates any number of SDL clients, each a separate process. A new client joins through the join socket and receives an id and its own port; it sends its character's state to the server, and the server publishes a snapshot of every player and platform to all clients, so moving on one client moves that character on every screen. Each message carries enough information (kind, position, size, velocity, color, plus a game-defined `extra` field) to reconstruct the object on the other end. Clients that leave or stop responding are removed.
+
+Files: `engine/net/GameServer`, `NetworkSession` (`makeClientSession`), `Message`, `Protocol`.
+
+### Section 3: Multithreaded Loop Architecture
+
+`FrameScheduler` runs the update work of each frame on several threads in parallel (fork-join), split by subsystem, and waits for all of them before rendering, so drawing never sees half-updated data. It is built on the course's ThreadExample pattern (mutex plus condition variable), waiting on a frame counter so a notification is never missed. Shared data uses mutex-protected getters and setters (`Guarded<T>`). In the demo, the main thread runs the world task (network state, platforms) and a worker runs keyboard input and character changes; SDL calls stay on the main thread. Networking runs on its own separate thread.
+
+Files: `engine/thread/FrameScheduler`, `Guarded`.
+
+### Section 4: Asynchronicity
+
+The server gives every client its own thread and its own REQ/REP socket (no ROUTER/DEALER), so a slow client only makes its own thread wait. Each client sends its state once per 16 ms of its own game time on a drift-free schedule: at 2x it sends twice as often, at 0.5x half as often, and while paused only heartbeats that keep it connected. Moving platforms are computed on the server's timeline, so they are in the same place for every client no matter how fast any client runs. Undelivered state is re-sent, and the server opens each client's port before replying to its join. Heartbeats carry the latest state, and games can call `sendNow()` for important changes, so a paused client (which sends nothing on its game-time schedule) still reports that it paused.
+
+Files: `engine/net/GameServer` (client threads), `ClientSession`.
+
+### Section 5: Peer-to-Peer
+
+Two options are implemented. In both, player data goes directly between peers: each peer publishes its own character on its own socket and subscribes to every other peer, and re-publishes its state every 0.5 s so late joiners still see it. Peers use the same `NetworkSession` interface as clients, so game code is identical in every architecture.
+
+**Option 1: hybrid (with a server).** The server hands out ids, shares the list of peers, and keeps authority over shared objects such as the moving platforms. Peers also send their own state to the server (20 times per second) so server-owned objects can react to players, for example enemies that chase the nearest player; the server uses these states in its simulation but never relays them.
+
+```bash
+./build/net_demo_server.exe --p2p       # terminal 1
+./build/net_demo_client.exe --p2p       # terminals 2, 3, 4...
+```
+
+**Option 2: no central authority (serverless).** The server only works as an address book, so peers can find each other; it governs nothing in the game and receives no game data (peers send it only heartbeats). Each peer computes the moving platforms itself from a shared world clock that the peers agree on by exchanging timestamps, so no one owns the platforms.
+
+```bash
+./build/net_demo_server.exe --lobby-only                            # terminal 1: address book only
+./build/net_demo_client.exe --decentralized                         # terminal 2: starts the world
+./build/net_demo_client.exe --decentralized --clock-skew-ms 500     # terminal 3: clock 0.5 s off, still agrees after sync
+./build/net_demo_client.exe --decentralized --clock-skew-ms 500 --no-sync   # optional: shows the platforms disagreeing without sync
+```
+
+Across laptops, peers also need `--advertise <this laptop's IP>` so the others can connect to them, for example `--p2p --host 192.168.1.20 --advertise 192.168.1.35`. To remove option 2 from the build, configure with `-DENGINE_DECENTRALIZED_P2P=OFF`.
+
+Files: `engine/net/NetworkSession` (`makePeerSession`), `PeerSession`, `WorldClock` (option 2 only).
+
+### Tests
+
+```bash
+cd build && ctest --output-on-failure
+```
+
+`project2_engine_tests` checks timelines (pause, 0.5x/1x/2x, anchoring, no jumps), overflow-safe clock conversion, frame smoothing, the fork-join scheduler, and message encoding. `project2_network_tests` starts a real server and clients over localhost TCP for all three modes, and prints the measured send rates and platform agreement.
+
+### Ports
+
+5555 join, 5556 server publish, 5600+id per-client channel, 5700+id peer publish, 5800+id peer clock sync. Only one server can run at a time with the default ports.
+
+## Vampire Survivors (multiplayer)
+
+`chandhra_game` is Chandhra's individual game for Project 2. Every player is a survivor in the same graveyard and sees every other survivor. Two shared bats chase the nearest player who is alive and not paused. Being caught ends that player's game: they lose control, their survivor stays where it was caught (tinted red for everyone), and only their own screen turns red. The others keep playing. There is no text on screen; a caught player's survival time is printed in their terminal.
+
+| Mode | Server | Each player |
+|---|---|---|
+| Client-server (Sections 2, 4) | `./build/chandhra_server.exe` | `./build/chandhra_game.exe` |
+| Hybrid peer-to-peer (Section 5, option 1) | `./build/chandhra_server.exe --p2p` | `./build/chandhra_game.exe --p2p` |
+| Single player, no server | none | `./build/chandhra_game.exe --offline` |
+
+Across laptops, add `--host <server IP>` (and `--advertise <this laptop's IP>` in peer mode). Controls: WASD/arrows move, Space hop, **P** pause, **1/2/3** speed 0.5x/1x/2x, O scaling, Esc quit.
+
+How the sections appear in the game:
+
+- **Section 1:** the survivor, hop, and bat wings move by game-time dt, so P and 1/2/3 (through the Homework 1 input system) change them without touching any object. Two local timelines: the survival timer (anchored to real time and paused with the game, so a faster player cannot earn time faster against the shared bats) and the caught timeline (anchored to game time, starting at the moment of death), which fades the caught player's screen to red.
+- **Section 2:** the headless `chandhra_server` uses the engine's `GameServer` and plugs in the bat simulation through its simulation hook; each client is one player.
+- **Section 3:** each frame runs two tasks in parallel with `FrameScheduler`: the world (bats, other players) on the main thread, and keyboard input with survivor movement on a worker.
+- **Section 4:** each client's messages follow its own game time, while the bats follow the server's timeline and move at the same speed for everyone. Bats ignore paused players; the game calls `sendNow()` on pause, un-pause, and caught, so the server learns at once.
+- **Section 5 (option 1):** survivors go directly between peers; the server still runs the bats, using the positions peers send it.
+
+Files: `games/chandhra_game/VampireWorld` (rules shared by client and server: level, player status, bat AI), `VampireEntities.hpp` (sprites), `VampireSurvivors.cpp` (client), `VampireServer.cpp` (server). Tests: `vampire_world_tests`.
+
+Sprites: survivors use the Nyx idle sheet (`darkworld_enemy_nyx_idle.png`, 8 frames) and the two enemies use the Bigfella idle sheet (`darkworld_enemy_bigfella_idle.png`, 3 frames), from the CSC481 sprite selector, in `games/chandhra_game/assets/` (the build copies them next to the executable). Empty space around each character is trimmed automatically, and the animation runs on game time, so it pauses and follows the speed keys. They are loaded with SDL3_image: `pacman -S --needed mingw-w64-x86_64-sdl3-image`. When sending the game to another machine, include the `assets` folder.
 
 ## Attribution
 
 Initial SDL3 setup concepts were adapted from the course-provided [CSC481-581-M1 repository](https://github.com/AlexanderCard/CSC481-581-M1). External assistance and assets must be attributed according to course policy.
+
+Project 2 used the following course-provided materials:
+
+- **[ThreadExample.cpp](https://moodle-courses2527.wolfware.ncsu.edu/pluginfile.php/2041047/mod_resource/content/1/ThreadExample.cpp)** (Moodle): the multithreaded game loop (`engine/thread/FrameScheduler`) was built using this as its reference. It follows the same pattern of threads sharing a `std::mutex` and `std::condition_variable`, with short locked sections, `notify_all()`/`wait()` coordination, and `join()` on shutdown. It extends the example to run every frame and uses the predicate form of `wait()`, so a notification sent before a thread starts waiting is not missed.
+- **[CSC481-581-M4](https://github.com/AlexanderCard/CSC481-581-M4)** (networking): used as the reference for the networking module. The REQ/REP (client to server) and PUB/SUB (server to clients) patterns, the join and publish ports 5555/5556, cppzmq socket usage, and the CMake discovery of ZeroMQ (libzmq through pkg-config, locating `zmq.hpp`) follow this starter.
+- **[CSC481-581-M5](https://github.com/AlexanderCard/CSC481-581-M5)** (time management): consulted as a reference; no code was used directly. The engine's `Timeline` follows the design in Lecture 06 (anchor, tic, pause, mutex). The M5 clock demo, which accumulates scaled frame deltas, showed why changing speed must not recompute time from the start, which informed the jump-free tic change (`Timeline::changeTic`).
+- **[CSC481-581-M6](https://github.com/AlexanderCard/CSC481-581-M6)** (multithreading): used for practice with multithreading (atomics, a job system, a networking thread); no code from it is used directly in the engine.

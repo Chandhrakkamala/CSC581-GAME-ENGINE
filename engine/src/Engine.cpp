@@ -2,11 +2,17 @@
 #include "engine/Input.hpp"
 #include "engine/Scaling.hpp"
 #include <iostream>
+#include <stdexcept>
 #include <utility>
 
 namespace engine {
 Engine::Engine(std::string title, int width, int height)
-    : title_(std::move(title)), width_(width), height_(height) {}
+    : title_(std::move(title)),
+      width_(width),
+      height_(height),
+      realTime_(time::systemClock()),
+      gameTime_(realTime_, time::kGameTicAtNormalSpeed),
+      governor_(realTime_, 0) {}
 Engine::~Engine() { shutdown(); }
 
 bool Engine::initialize() {
@@ -57,7 +63,8 @@ bool Engine::run(const std::function<void(float)>& update,
     }
 
     running_ = true;
-    Uint64 previous = SDL_GetTicksNS();
+    smoother_.reset();
+    int64_t previous = gameTime_.getTime();
     while (running_) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -66,10 +73,13 @@ bool Engine::run(const std::function<void(float)>& update,
         if (!running_) break;
 
         Input::update();
-        const Uint64 now = SDL_GetTicksNS();
-        float dt = static_cast<float>(now - previous) / 1'000'000'000.0f;
+
+        // Frame delta in game time: 0 while paused, scaled by the tic.
+        const int64_t now = gameTime_.getTime();
+        const int64_t delta = smoother_.push(now - previous);
         previous = now;
-        if (dt > 0.1f) dt = 0.1f;
+        float dt = time::gameUnitsToSeconds(delta);
+        if (dt > maxDeltaSeconds_) dt = maxDeltaSeconds_;
 
         update(dt);
         if (!running_) break;
@@ -83,6 +93,7 @@ bool Engine::run(const std::function<void(float)>& update,
 
         render(renderer_, width, height);
         if (!SDL_RenderPresent(renderer_)) return fail("Presenting the rendered frame");
+        governor_.waitForNextFrame();
     }
 
     return lastError_.empty();
@@ -106,6 +117,25 @@ bool Engine::isInitialized() const noexcept {
 }
 
 const std::string& Engine::lastError() const noexcept { return lastError_; }
+
+void Engine::pause() { gameTime_.pause(); }
+void Engine::unpause() { gameTime_.unpause(); }
+void Engine::togglePause() {
+    if (gameTime_.isPaused()) gameTime_.unpause();
+    else gameTime_.pause();
+}
+bool Engine::isPaused() { return gameTime_.isPaused(); }
+
+bool Engine::setTimeScale(double scale) {
+    try {
+        gameTime_.changeTic(time::ticForScale(scale));
+        return true;
+    } catch (const std::invalid_argument&) {
+        return false;
+    }
+}
+
+double Engine::timeScale() { return time::scaleForTic(gameTime_.tic()); }
 
 bool Engine::fail(const std::string& operation) {
     running_ = false;
