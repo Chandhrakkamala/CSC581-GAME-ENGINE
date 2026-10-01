@@ -20,31 +20,12 @@ SDL_FRect fieldRect() {
 
 Graveyard makeGraveyard() {
     const SDL_Color stone{96, 100, 108, 255};
-    const SDL_Color bark{58, 40, 26, 255};
-    const SDL_Color rock{90, 90, 96, 255};
-    const SDL_Color leaf{22, 84, 30, 255};
     Graveyard g;
     g.tombstones = {
         engine::Entity(520.0f, 320.0f, 64.0f, 78.0f, stone),
         engine::Entity(1340.0f, 320.0f, 64.0f, 78.0f, stone),
         engine::Entity(520.0f, 760.0f, 64.0f, 78.0f, stone),
         engine::Entity(1340.0f, 760.0f, 64.0f, 78.0f, stone),
-    };
-    g.trees = {
-        engine::Entity(930.0f, 230.0f, 60.0f, 60.0f, bark),
-        engine::Entity(930.0f, 800.0f, 60.0f, 60.0f, bark),
-    };
-    g.rocks = {
-        engine::Entity(300.0f, 560.0f, 34.0f, 34.0f, rock),
-        engine::Entity(1580.0f, 560.0f, 34.0f, 34.0f, rock),
-        engine::Entity(760.0f, 900.0f, 26.0f, 26.0f, rock),
-        engine::Entity(1120.0f, 190.0f, 26.0f, 26.0f, rock),
-    };
-    g.bushes = {
-        engine::Entity(220.0f, 220.0f, 46.0f, 46.0f, leaf),
-        engine::Entity(1660.0f, 240.0f, 46.0f, 46.0f, leaf),
-        engine::Entity(220.0f, 900.0f, 46.0f, 46.0f, leaf),
-        engine::Entity(1660.0f, 880.0f, 46.0f, 46.0f, leaf),
     };
     return g;
 }
@@ -122,14 +103,15 @@ void BatSwarm::reset() {
         bat.state.width = w;
         bat.state.height = h;
         bat.state.rgba = engine::net::packColor(skin);
-        bat.state.extra = seed;  // wing-flap phase offset, so the bats flap out of step
+        bat.state.extra = seed;  // animation offset, so the two bats do not animate in step
         bat.spawnX = x;
         bat.spawnY = y;
         return bat;
     };
     bats_ = {
-        makeBat(kBatIdBase + 1, 1650.0f, 220.0f, 84.0f, 60.0f, SDL_Color{72, 22, 84, 255}, "seed=0"),
-        makeBat(kBatIdBase + 2, 230.0f, 900.0f, 78.0f, 56.0f, SDL_Color{58, 16, 68, 255}, "seed=1.7"),
+        // Tall hitboxes, matching the Bigfella sprite's proportions (86x93).
+        makeBat(kBatIdBase + 1, 1650.0f, 220.0f, 72.0f, 78.0f, SDL_Color{72, 22, 84, 255}, "seed=0"),
+        makeBat(kBatIdBase + 2, 230.0f, 880.0f, 72.0f, 78.0f, SDL_Color{58, 16, 68, 255}, "seed=0.3"),
     };
 }
 
