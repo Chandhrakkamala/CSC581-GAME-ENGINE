@@ -133,6 +133,17 @@ void scalingChangesRateWithoutJump() {
     expectEq(game.getTime(), 3'500'000, "0.5x: 1 real second adds half a game second");
 }
 
+void scalingMidTicDoesNotJump() {
+    ManualClock clock;
+    Timeline timeline(clock, 2000);
+    clock.advance(1500);
+    expectEq(timeline.getTime(), 0, "time is still before the first tic");
+    timeline.changeTic(500);
+    expectEq(timeline.getTime(), 0, "speeding up mid-tic must not jump forward");
+    clock.advance(500);
+    expectEq(timeline.getTime(), 1, "new tic advances after 500 anchor units");
+}
+
 void scalingWhilePausedKeepsPause() {
     ManualClock clock;
     Timeline real(clock);
@@ -366,6 +377,7 @@ int main() {
         {"timeline: pause/unpause without jump", pauseFreezesAndUnpauseResumesWithoutJump},
         {"timeline: repeated pauses", repeatedPausesAccumulate},
         {"timeline: 0.5x/1x/2x without jump", scalingChangesRateWithoutJump},
+        {"timeline: mid-tic speed change", scalingMidTicDoesNotJump},
         {"timeline: scale while paused", scalingWhilePausedKeepsPause},
         {"timeline: anchored children", pausingParentFreezesAnchoredChildren},
         {"timeline: invalid tic", invalidTicIsRejected},

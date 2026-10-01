@@ -74,6 +74,17 @@ add_executable(raghav_game
 )
 target_link_libraries(raghav_game PRIVATE game_engine relic_run_state)
 
+if(TARGET game_engine_net)
+    add_executable(raghav_multiplayer
+        games/raghav_game/multiplayer_main.cpp
+        games/raghav_game/RelicRun.cpp
+    )
+    target_link_libraries(raghav_multiplayer PRIVATE game_engine_net relic_run_state)
+
+    add_executable(raghav_server games/raghav_game/server.cpp)
+    target_link_libraries(raghav_server PRIVATE game_engine_net)
+endif()
+
 # Vampire Survivors (multiplayer): game rules shared by client and server,
 # the SDL client, and the headless server. Needs the networking module.
 if(TARGET game_engine_net)

@@ -57,13 +57,13 @@ void Timeline::changeTic(int64_t tic) {
     std::lock_guard<std::mutex> lock(m_);
     if (tic == tic_) return;
 
-    // Rebase: fold the time reached so far into offset_, then restart the
-    // measurement from "now" at the new tic. The sub-tic remainder is carried
-    // forward in anchor units so no time is lost or gained.
+    // Rebase at the last whole tic. A remainder smaller than one old tic is
+    // not observable through getTime(); carrying it unchanged into a shorter
+    // new tic could make time jump forward at the moment of the speed change.
     const int64_t now = currentAnchorTime();
     const int64_t elapsed = now - startTime_ - elapsedPausedTime_;
     offset_ += elapsed / tic_;
-    startTime_ = now - elapsed % tic_;
+    startTime_ = now;
     elapsedPausedTime_ = 0;
     if (paused_) lastPausedTime_ = now;  // pause continues from the same point
     tic_ = tic;
