@@ -73,6 +73,7 @@ bool Engine::run(const std::function<void(float)>& update,
         if (!running_) break;
 
         Input::update();
+        processControls();
 
         // Frame delta in game time: 0 while paused, scaled by the tic.
         const int64_t now = gameTime_.getTime();
@@ -100,6 +101,10 @@ bool Engine::run(const std::function<void(float)>& update,
 }
 
 void Engine::stop() { running_ = false; }
+
+void Engine::processControls() {
+    if (scalingKey_ != SDL_SCANCODE_UNKNOWN && Input::isKeyJustPressed(scalingKey_)) Scaling::toggleMode();
+}
 
 void Engine::shutdown() {
     running_ = false;

@@ -82,12 +82,13 @@ private:
     bool join(zmq::context_t& context) {
         zmq::socket_t req = detail::makeSocket(context, zmq::socket_type::req);
         req.connect(endpoint(config_.serverHost, config_.ports.join));
-        Message request{msg::Join, {config_.advertiseHost}, {}, {}};
+        Message request{msg::Join, {config_.advertiseHost,formatName(config_.format),config_.levelVersion}, {}, {}};
         if (!detail::sendText(req, encode(request))) return false;
         const auto reply = detail::recvText(req, config_.requestTimeoutMs);
         if (!reply) return false;
         const auto welcome = decode(*reply);
         if (!welcome || welcome->type != msg::Welcome) return false;
+        if (welcome->field(5,"text")!=formatName(config_.format) || welcome->field(6)!=config_.levelVersion) return false;
         if (welcome->field(4) != modeName(ServerMode::ClientServer)) {
             std::cerr << "[client] Server is not in client-server mode (mode="
                       << welcome->field(4) << "). Start the client with the matching flag.\n";
@@ -110,10 +111,26 @@ private:
     enum class Reply { Ok, Unknown, NoAnswer };
 
     // Sends one request on the channel and waits for the reply.
-    Reply request(zmq::context_t& context, const std::string& text) {
+    void receiveWorld(zmq::socket_t& sub) {
+        if (auto text=detail::tryRecvText(sub)) {
+            if (auto world=decodeWire(*text);world && world->type==msg::World) {
+                std::lock_guard<std::mutex> lock(m_);
+                world_=std::move(world->entities);
+            }
+        }
+    }
+
+    Reply request(zmq::context_t& context, const std::string& text, zmq::socket_t& sub) {
         if (!channel_) resetChannel(context);
         if (!detail::sendText(*channel_, text)) return Reply::NoAnswer;
-        const auto reply = detail::recvText(*channel_, config_.requestTimeoutMs);
+        std::optional<std::string> reply;
+        const auto deadline=realMs()+config_.requestTimeoutMs;
+        while (running_ && realMs()<deadline) {
+            receiveWorld(sub);
+            reply=detail::tryRecvText(*channel_);
+            if (reply) break;
+            time::preciseSleep(1'000'000);
+        }
         if (!reply) {
             resetChannel(context);
             return Reply::NoAnswer;
@@ -174,12 +191,7 @@ private:
             }
 
             // 2. Newest world snapshot.
-            if (auto text = detail::tryRecvText(sub)) {
-                if (auto world = decode(*text); world && world->type == msg::World) {
-                    std::lock_guard<std::mutex> lock(m_);
-                    world_ = std::move(world->entities);
-                }
-            }
+            receiveWorld(sub);
 
             // 3. Send state on the game-time interval, else heartbeat on real time.
             const int64_t gameNow = gameTime_->getTime();
@@ -206,7 +218,7 @@ private:
                                     {std::to_string(id), std::to_string(++seq), std::to_string(gameNow)},
                                     {*state},
                                     {}};
-                    outgoing = encode(message);
+                    outgoing = encodeWire(message,config_.format);
                 }
                 // Advance by exactly one interval (not to "now"), so a loop that
                 // wakes late still keeps the correct average rate. If far behind
@@ -223,7 +235,7 @@ private:
             if (outgoing) {
                 const bool isState = outgoing->rfind(msg::State, 0) == 0;
                 const bool scheduled = isState && due;  // only these count toward the Section 4 rate
-                const Reply reply = request(context, *outgoing);
+                const Reply reply = request(context, *outgoing,sub);
                 // A paused client sends its state only once, so a lost state
                 // message must be retried or the client would stay invisible.
                 if (isState) resendState = reply != Reply::Ok;

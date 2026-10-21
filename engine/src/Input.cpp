@@ -14,10 +14,13 @@ bool stateAt(const std::vector<std::uint8_t>& state, SDL_Scancode key) {
 
 namespace engine::Input {
 void update() {
-    previousState = currentState;
-
     int count = 0;
     const bool* keyboard = SDL_GetKeyboardState(&count);
+    update(keyboard, count);
+}
+
+void update(const bool* keyboard, int count) {
+    previousState = currentState;
     if (!keyboard || count <= 0) {
         currentState.clear();
         previousState.clear();

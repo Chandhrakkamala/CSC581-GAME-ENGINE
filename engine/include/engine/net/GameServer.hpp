@@ -2,6 +2,8 @@
 #include "engine/HeadlessLoop.hpp"
 #include "engine/net/Message.hpp"
 #include "engine/net/Protocol.hpp"
+#include "engine/net/WireCodec.hpp"
+#include "engine/object/Scene.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -11,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -25,6 +28,9 @@ struct ServerConfig {
     int64_t clientTimeoutMs = 3'000;
     std::vector<PlatformPath> platforms;  // server-owned (not used in LobbyOnly)
     bool verbose = true;
+    WireFormat format = WireFormat::Text;
+    std::string levelVersion;
+    int replyDelayMs = 0; // Fault injection for latency experiments; default is no delay.
 };
 
 // Dedicated, headless game server (Project 2, Sections 2, 4, and 5).
@@ -59,6 +65,8 @@ public:
     GameServer& operator=(const GameServer&) = delete;
 
     void setSimulation(SimulateFn simulate) { simulate_ = std::move(simulate); }
+    // Configure before run(); the simulation thread then owns this scene.
+    object::Scene& scene() { return scene_; }
 
     // Blocks until stop(). stop() only sets flags, so it is safe to call from
     // another thread or a signal handler.
@@ -97,10 +105,13 @@ private:
     mutable std::mutex clientsMutex_;
     std::map<uint32_t, ClientRecord> clients_;
     uint32_t nextId_ = 1;
+    std::set<object::ObjectId> reservedIds_; // Fixed before the join thread starts.
 
     std::mutex threadsMutex_;
     std::vector<std::thread> threads_;
+    std::thread joinThread_;
     uint64_t tickCount_ = 0;
+    object::Scene scene_;
 };
 
 } // namespace engine::net

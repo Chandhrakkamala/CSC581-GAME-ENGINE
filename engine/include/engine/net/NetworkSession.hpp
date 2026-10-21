@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/net/Message.hpp"
 #include "engine/net/Protocol.hpp"
+#include "engine/net/WireCodec.hpp"
 #include "engine/time/Timeline.hpp"
 
 #include <cstdint>
@@ -15,6 +16,8 @@ struct SessionConfig {
     std::string advertiseHost = "localhost";  // how other peers reach this one
     std::string bindAddress = "*";            // where a peer listens ("127.0.0.1" = this machine only)
     Ports ports;
+    WireFormat format = WireFormat::Text;
+    std::string levelVersion;
 
     // Section 4: state is sent once per interval of this client's GAME time,
     // so a client at 2x sends twice as often, at 0.5x half as often, and not

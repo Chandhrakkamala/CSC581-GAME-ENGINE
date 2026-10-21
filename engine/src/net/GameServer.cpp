@@ -1,8 +1,11 @@
 #include "engine/net/GameServer.hpp"
 #include "ZmqHelpers.hpp"
+#include "engine/net/SceneReplication.hpp"
 
 #include <future>
 #include <iostream>
+#include <set>
+#include <algorithm>
 
 namespace engine::net {
 
@@ -22,7 +25,7 @@ GameServer::GameServer(ServerConfig config)
 
 GameServer::~GameServer() {
     stop();
-    std::lock_guard<std::mutex> lock(threadsMutex_);
+    if (joinThread_.joinable()) joinThread_.join();
     for (std::thread& t : threads_) {
         if (t.joinable()) t.join();
     }
@@ -46,13 +49,15 @@ void GameServer::log(const std::string& text) const {
 
 void GameServer::run() {
     running_ = true;
+    for (const auto& path:config_.platforms) {
+        applyReplica(scene_,path.stateAt(0));
+        scene_.set(path.id,object::MovementPath{path.startX,path.startY,path.endX,path.endY,path.periodUs});
+    }
+    for (auto id : scene_.view<>()) reservedIds_.insert(id);
     zmq_->publisher.emplace(detail::makeSocket(zmq_->context, zmq::socket_type::pub));
     zmq_->publisher->bind(endpoint(config_.bindAddress, config_.ports.publish));
 
-    {
-        std::lock_guard<std::mutex> lock(threadsMutex_);
-        threads_.emplace_back(&GameServer::joinLoop, this);
-    }
+    joinThread_=std::thread(&GameServer::joinLoop,this);
 
     log(std::string("Listening: join ") + std::to_string(config_.ports.join) + ", publish " +
         std::to_string(config_.ports.publish) + ", mode " + modeName(config_.mode));
@@ -61,6 +66,7 @@ void GameServer::run() {
     loop_.run([this](float dt, int64_t serverTimeUs) { tick(dt, serverTimeUs); });
 
     running_ = false;
+    if (joinThread_.joinable()) joinThread_.join();
     {
         std::lock_guard<std::mutex> lock(threadsMutex_);
         for (std::thread& t : threads_) {
@@ -83,9 +89,13 @@ void GameServer::joinLoop() {
             const auto text = detail::recvText(rep, kPollMs);
             if (!text) continue;
 
-            const auto request = decode(*text);
+            const auto request = decodeWire(*text);
             if (!request || request->type != msg::Join) {
                 detail::sendText(rep, "ERROR expected JOIN");
+                continue;
+            }
+            if (request->field(1,"text")!=formatName(config_.format) || request->field(2)!=config_.levelVersion) {
+                detail::sendText(rep,"ERROR codec-or-level-mismatch");
                 continue;
             }
 
@@ -95,11 +105,24 @@ void GameServer::joinLoop() {
             ClientRecord record;
             {
                 std::lock_guard<std::mutex> lock(clientsMutex_);
+                const int slots=std::min({std::abs(config_.ports.peerBase-config_.ports.clientBase),
+                                         std::abs(config_.ports.timeBase-config_.ports.peerBase),1000});
+                int slot=1;
+                for (;slot<slots;++slot) {
+                    bool used=false;
+                    for (const auto& entry:clients_) if (entry.second.channelPort==config_.ports.clientBase+slot) used=true;
+                    if (!used) break;
+                }
+                while (reservedIds_.count(nextId_) && nextId_<0x40000000U) ++nextId_;
+                if (slot>=slots || config_.ports.timeBase+slot>65535 || nextId_>=0x40000000U) {
+                    detail::sendText(rep,"ERROR port-capacity-exhausted");
+                    continue;
+                }
                 record.id = nextId_++;
                 record.host = request->field(0, "localhost");
-                record.channelPort = config_.ports.clientBase + static_cast<int>(record.id);
-                record.peerPort = config_.ports.peerBase + static_cast<int>(record.id);
-                record.timePort = config_.ports.timeBase + static_cast<int>(record.id);
+                record.channelPort = config_.ports.clientBase + slot;
+                record.peerPort = config_.ports.peerBase + slot;
+                record.timePort = config_.ports.timeBase + slot;
                 record.lastSeenMs = realMs();
                 clients_[record.id] = record;
             }
@@ -114,13 +137,22 @@ void GameServer::joinLoop() {
                 std::lock_guard<std::mutex> lock(threadsMutex_);
                 threads_.emplace_back(&GameServer::clientLoop, this, record.id, record.channelPort, bound);
             }
-            ready.wait_for(std::chrono::seconds(2));
+            if (ready.wait_for(std::chrono::seconds(2))!=std::future_status::ready) {
+                removeClient(record.id,"channel did not bind");
+                detail::sendText(rep,"ERROR channel-timeout");
+                continue;
+            }
+            try { ready.get(); } catch (...) {
+                removeClient(record.id,"channel bind failed");
+                detail::sendText(rep,"ERROR channel-bind-failed");
+                continue;
+            }
 
             Message welcome;
             welcome.type = msg::Welcome;
             welcome.fields = {std::to_string(record.id), std::to_string(record.channelPort),
                               std::to_string(record.peerPort), std::to_string(record.timePort),
-                              modeName(config_.mode)};
+                              modeName(config_.mode),formatName(config_.format),config_.levelVersion};
             if (config_.mode != ServerMode::ClientServer) welcome.peers = directory(record.id);
             detail::sendText(rep, encode(welcome));
 
@@ -144,7 +176,7 @@ void GameServer::clientLoop(uint32_t id, int port, std::shared_ptr<std::promise<
         try {
             rep.bind(endpoint(config_.bindAddress, port));
         } catch (...) {
-            bound->set_value();
+            bound->set_exception(std::current_exception());
             throw;
         }
         bound->set_value();  // port is open: the join thread may now reply
@@ -163,7 +195,7 @@ void GameServer::clientLoop(uint32_t id, int port, std::shared_ptr<std::promise<
                 return;
             }
 
-            const auto request = decode(*text);
+            const auto request = decodeWire(*text);
             const std::string okReply =
                 std::string(msg::Ok) + " " + std::to_string(loop_.gameTimeline().getTime());
 
@@ -195,6 +227,7 @@ void GameServer::clientLoop(uint32_t id, int port, std::shared_ptr<std::promise<
                     it->second.state = std::move(state);
                 }
             }
+            if (config_.replyDelayMs>0) std::this_thread::sleep_for(std::chrono::milliseconds(config_.replyDelayMs));
             detail::sendText(rep, okReply);
         }
     } catch (const std::exception& error) {
@@ -249,23 +282,40 @@ void GameServer::tick(float dt, int64_t serverTimeUs) {
         }
     }
 
+    std::set<object::ObjectId> playerIds;
+    for (const auto& p:players) { applyReplica(scene_,p); playerIds.insert(p.id); }
+    for (auto id:scene_.view<Replica>()) {
+        if (scene_.get<Replica>(id).kind==EntityKind::Player && !playerIds.count(id)) scene_.remove(id);
+    }
+    scene_.flushRemovals();
+
     if (config_.mode != ServerMode::LobbyOnly) {
         // Server-owned objects follow the SERVER's timeline, so they are in the
         // same place for every client no matter how fast any client runs.
-        world.entities = platformStatesAt(config_.platforms, serverTimeUs);
+        for (const auto& path:config_.platforms) {
+            auto& t=scene_.get<object::Transform>(path.id);
+            const auto& motion=scene_.get<object::MovementPath>(path.id);
+            t=motion.at(serverTimeUs,t.width,t.height);
+            const auto period=std::max<int64_t>(2,motion.periodUs);
+            const auto phase=((serverTimeUs%period)+period)%period;
+            const float sign=phase<period/2?1.0f:-1.0f;
+            scene_.set(path.id,object::Body{sign*(motion.endX-motion.startX)*2'000'000/period,
+                                          sign*(motion.endY-motion.startY)*2'000'000/period,false});
+            world.entities.push_back(captureReplica(scene_,path.id));
+        }
         if (simulate_) {
             std::vector<EntityState> extra = simulate_(dt, serverTimeUs, players);
-            world.entities.insert(world.entities.end(), extra.begin(), extra.end());
+            for (const auto& e:extra) { applyReplica(scene_,e); world.entities.push_back(captureReplica(scene_,e.id)); }
         }
     }
 
     if (config_.mode == ServerMode::ClientServer) {
-        world.entities.insert(world.entities.end(), players.begin(), players.end());
+        for (auto id:playerIds) world.entities.push_back(captureReplica(scene_,id));
     } else {
         world.peers = directory();
     }
 
-    detail::sendText(*zmq_->publisher, encode(world), zmq::send_flags::dontwait);
+    detail::sendText(*zmq_->publisher, encodeWire(world,config_.format), zmq::send_flags::dontwait);
 }
 
 } // namespace engine::net

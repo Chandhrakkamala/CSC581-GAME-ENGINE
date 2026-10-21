@@ -1,14 +1,18 @@
 #pragma once
 
 #include "engine/net/Protocol.hpp"
+#include "RelicRunWorld.hpp"
 
 namespace raghav_game {
 
-constexpr uint32_t kPatrolNetworkId = 2001;
+constexpr uint32_t kPatrolNetworkId = kPatrolId;
 
 inline engine::net::PlatformPath movingPlatformPath() {
-    return {1001, 650.0f, 700.0f, 950.0f, 700.0f,
-            120.0f, 30.0f, 4'000'000, 0xE5BC64FF};
+    return {kShuttleId, 1960,840,2320,840,160,30,6'000'000,0xE5BC64FF};
+}
+
+inline engine::net::PlatformPath liftPath() {
+    return {kLiftId,2600,840,2600,560,160,30,8'000'000,0xA0D26EFF};
 }
 
 inline engine::net::PlatformPath patrolPath() {

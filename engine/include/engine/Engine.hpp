@@ -18,6 +18,9 @@ public:
     Engine& operator=(Engine&&) = delete;
 
     bool initialize();
+    void setScalingKey(SDL_Scancode key) { scalingKey_ = key; }
+    // Called after Input::update, including while game time is paused.
+    void processControls();
 
     // Runs the game loop. `update` receives the frame delta in seconds of
     // GAME time: it is 0 while paused and scaled by the time scale, so any
@@ -70,5 +73,6 @@ private:
     time::DeltaSmoother smoother_{1};
     time::FrameGovernor governor_;
     float maxDeltaSeconds_ = 0.1f;
+    SDL_Scancode scalingKey_ = SDL_SCANCODE_O;
 };
 }

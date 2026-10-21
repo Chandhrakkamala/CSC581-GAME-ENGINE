@@ -107,12 +107,13 @@ private:
     bool join(zmq::context_t& context, std::vector<PeerInfo>& initialPeers) {
         zmq::socket_t req = detail::makeSocket(context, zmq::socket_type::req);
         req.connect(endpoint(config_.serverHost, config_.ports.join));
-        Message request{msg::Join, {config_.advertiseHost}, {}, {}};
+        Message request{msg::Join, {config_.advertiseHost,formatName(config_.format),config_.levelVersion}, {}, {}};
         if (!detail::sendText(req, encode(request))) return false;
         const auto reply = detail::recvText(req, config_.requestTimeoutMs);
         if (!reply) return false;
-        const auto welcome = decode(*reply);
+        const auto welcome = decodeWire(*reply);
         if (!welcome || welcome->type != msg::Welcome) return false;
+        if (welcome->field(5,"text")!=formatName(config_.format) || welcome->field(6)!=config_.levelVersion) return false;
 
         const std::string expected =
             modeName(config_.decentralized ? ServerMode::LobbyOnly : ServerMode::PeerToPeer);
@@ -175,7 +176,7 @@ private:
         // dropping the others. Instead drain everything and keep the newest
         // state per peer, using the sequence number to ignore stale messages.
         while (auto text = detail::tryRecvText(peerSub)) {
-            const auto message = decode(*text);
+            const auto message = decodeWire(*text);
             if (!message || message->type != msg::Player || message->entities.empty()) continue;
             const auto id = static_cast<uint32_t>(message->fieldInt(0));
             const auto seq = static_cast<uint64_t>(message->fieldInt(1));
@@ -231,7 +232,7 @@ private:
                             {std::to_string(id), std::to_string(seq), std::to_string(gameTime_->getTime())},
                             {*state},
                             {}};
-            text = encode(message);
+            text = encodeWire(message,config_.format);
         } else {
             text = std::string(msg::Heartbeat) + " " + std::to_string(id);
         }
@@ -288,7 +289,7 @@ private:
                 req->connect(endpoint(reference.host, reference.timePort));
                 continue;
             }
-            const auto message = decode(*reply);
+            const auto message = decodeWire(*reply);
             if (!message || message->type != msg::Time || message->fields.empty()) continue;
             const int64_t referenceWorldUs = message->fieldInt(0, INT64_MIN);
             if (referenceWorldUs == INT64_MIN) continue;
@@ -384,7 +385,7 @@ private:
             receivePlayers(peerSub);
 
             if (auto text = detail::tryRecvText(serverSub)) {
-                if (auto world = decode(*text); world && world->type == msg::World) {
+                if (auto world = decodeWire(*text); world && world->type == msg::World) {
                     reconcile(peerSub, world->peers);
                     if (!config_.decentralized) {
                         std::lock_guard<std::mutex> lock(m_);
@@ -426,7 +427,7 @@ private:
                     state->id = id_.load();
                     state->kind = EntityKind::Player;
                     Message message{msg::Player, {std::to_string(id_.load()), std::to_string(++seq)}, {*state}, {}};
-                    detail::sendText(pub, encode(message), zmq::send_flags::dontwait);
+                    detail::sendText(pub, encodeWire(message,config_.format), zmq::send_flags::dontwait);
                     lastPublishMs = realMs();
                     if (due) recordSend();
                 }

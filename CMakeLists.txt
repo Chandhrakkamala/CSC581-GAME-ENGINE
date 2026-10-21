@@ -28,6 +28,8 @@ add_library(game_engine
 )
 target_include_directories(game_engine PUBLIC engine/include)
 target_link_libraries(game_engine PUBLIC SDL3::SDL3 Threads::Threads)
+add_executable(scaling_demo demo/scaling_demo.cpp)
+target_link_libraries(scaling_demo PRIVATE game_engine)
 if(WIN32)
     target_link_libraries(game_engine PUBLIC winmm)  # timeBeginPeriod in Clock.cpp
 endif()
@@ -46,12 +48,17 @@ if(ENGINE_WITH_NETWORKING)
     find_path(CPPZMQ_INCLUDE_DIR zmq.hpp REQUIRED)
 
     add_library(game_engine_net
+        engine/src/net/WireCodec.cpp
         engine/src/net/Message.cpp engine/src/net/Protocol.cpp
         engine/src/net/ClientSession.cpp engine/src/net/PeerSession.cpp
         engine/src/net/GameServer.cpp
     )
     target_include_directories(game_engine_net PUBLIC engine/include ${CPPZMQ_INCLUDE_DIR})
     target_link_libraries(game_engine_net PUBLIC game_engine PkgConfig::ZMQ)
+    add_executable(snapshot_benchmark benchmarks/SnapshotBenchmark.cpp)
+    target_include_directories(snapshot_benchmark PRIVATE engine/src/net)
+    target_link_libraries(snapshot_benchmark PRIVATE game_engine_net)
+    target_compile_definitions(snapshot_benchmark PRIVATE M3_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
 
     if(ENGINE_DECENTRALIZED_P2P)
         target_sources(game_engine_net PRIVATE engine/src/net/WorldClock.cpp)
@@ -67,22 +74,24 @@ endif()
 
 add_library(relic_run_state games/raghav_game/RelicRunState.cpp)
 target_include_directories(relic_run_state PUBLIC games/raghav_game)
+add_library(relic_run_world games/raghav_game/RelicRunWorld.cpp)
+target_link_libraries(relic_run_world PUBLIC game_engine relic_run_state)
 
 add_executable(raghav_game
     games/raghav_game/main.cpp
     games/raghav_game/RelicRun.cpp
 )
-target_link_libraries(raghav_game PRIVATE game_engine relic_run_state)
+target_link_libraries(raghav_game PRIVATE relic_run_world)
 
 if(TARGET game_engine_net)
     add_executable(raghav_multiplayer
         games/raghav_game/multiplayer_main.cpp
         games/raghav_game/RelicRun.cpp
     )
-    target_link_libraries(raghav_multiplayer PRIVATE game_engine_net relic_run_state)
+    target_link_libraries(raghav_multiplayer PRIVATE game_engine_net relic_run_world)
 
     add_executable(raghav_server games/raghav_game/server.cpp)
-    target_link_libraries(raghav_server PRIVATE game_engine_net)
+    target_link_libraries(raghav_server PRIVATE game_engine_net relic_run_world)
 endif()
 
 # Vampire Survivors (multiplayer): game rules shared by client and server,

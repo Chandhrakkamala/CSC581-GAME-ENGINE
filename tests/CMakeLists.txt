@@ -2,6 +2,20 @@ add_executable(milestone1_engine_intent_tests
     EngineIntentTests.cpp
 )
 
+add_executable(milestone3_world_tests Milestone3WorldTests.cpp)
+target_link_libraries(milestone3_world_tests PRIVATE relic_run_world)
+add_test(NAME milestone3_world_tests COMMAND milestone3_world_tests)
+add_executable(relic_run_presentation_tests
+    RelicRunPresentationTests.cpp
+    ../games/raghav_game/RelicRun.cpp
+)
+target_link_libraries(relic_run_presentation_tests PRIVATE relic_run_world)
+add_test(NAME relic_run_presentation_tests COMMAND relic_run_presentation_tests)
+if(WIN32)
+    set_tests_properties(milestone3_world_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+    set_tests_properties(relic_run_presentation_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+endif()
+
 target_link_libraries(milestone1_engine_intent_tests PRIVATE game_engine)
 target_compile_features(milestone1_engine_intent_tests PRIVATE cxx_std_17)
 
@@ -51,6 +65,13 @@ endif()
 
 # End-to-end networking tests: a real server and clients over localhost TCP.
 if(TARGET game_engine_net)
+    add_executable(milestone3_network_tests Milestone3NetworkTests.cpp)
+    target_link_libraries(milestone3_network_tests PRIVATE game_engine_net)
+    add_test(NAME milestone3_network_tests COMMAND milestone3_network_tests)
+    set_tests_properties(milestone3_network_tests PROPERTIES TIMEOUT 60)
+    if(WIN32)
+        set_tests_properties(milestone3_network_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+    endif()
     add_executable(project2_network_tests Project2NetworkTests.cpp)
     target_link_libraries(project2_network_tests PRIVATE game_engine_net)
     add_test(NAME project2_network_tests COMMAND project2_network_tests)
