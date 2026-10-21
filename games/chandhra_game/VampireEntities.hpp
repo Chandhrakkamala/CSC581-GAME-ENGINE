@@ -4,14 +4,20 @@
 // executable. Each sheet is one row of equal square frames (an idle loop).
 //   darkworld_enemy_nyx_idle.png       survivors (every player), 8 frames
 //   darkworld_enemy_bigfella_idle.png  the two bats, 3 frames
-// If an image is missing, that entity is drawn as a plain rectangle so the
+// If an image is missing, that object is drawn as a plain rectangle so the
 // game still runs, and a warning is printed.
-#include "engine/Entity.hpp"
+//
+// Milestone 3: sprites are chosen by the game's SpriteVisual component, so
+// any object with one is drawn this way; all rectangles passed in here are
+// already projected by the camera (view space, 1920 x 1080 logical).
+#include "VampireWorld.hpp"
 #include "engine/Scaling.hpp"
+#include "engine/object/Components.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3_image/SDL_image.h>
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <string>
 
@@ -106,51 +112,120 @@ private:
     }
 };
 
-class SurvivorEntity : public engine::Entity {
-public:
-    SurvivorEntity(float startX, float startY, float w, float h, SDL_Color fallback)
-        : Entity(startX, startY, w, h, fallback) {}
+// Draws an object that carries a SpriteVisual component, at `view` (its
+// Transform already projected by the camera). Survivors use their Survivor
+// component for facing, hop height and the post-respawn blink; bats face the
+// way they fly. Without a texture the object is drawn as its colour.
+inline void drawSpriteObject(SDL_Renderer* renderer, const engine::object::Scene& scene, ObjectId id,
+                             const SDL_FRect& view, const Sprite& survivorSheet, const Sprite& batSheet,
+                             int64_t gameTimeMs, int windowWidth, int windowHeight) {
+    const auto& visual = scene.get<SpriteVisual>(id);
+    const auto* colour = scene.find<engine::object::Renderable>(id);
+    const SDL_Color fallback = colour ? colour->color : SDL_Color{255, 255, 255, 255};
+    const double seconds = static_cast<double>(gameTimeMs) / 1000.0 + visual.seed;
 
-    const Sprite* sprite = nullptr;
-    int frame = 0;  // animation frame, chosen by the client from game time
-    float hopOffset = 0.0f;
-    float facingX = 0.0f;
-    float facingY = -1.0f;
-    bool caught = false;  // caught by a bat: tinted red, standing still
-
-    void render(SDL_Renderer* renderer, int windowWidth, int windowHeight) const override {
-        const SDL_FRect box{x, y - hopOffset, width, height};
-        if (!sprite || !sprite->texture) {
-            drawWorldRect(renderer, box, caught ? SDL_Color{210, 20, 20, 255} : color, windowWidth, windowHeight);
-            return;
-        }
-        const SDL_Color tint = caught ? SDL_Color{255, 40, 40, 255} : SDL_Color{255, 255, 255, 255};
-        sprite->draw(renderer, box, frame, facingX < 0.0f, tint, windowWidth, windowHeight);
-    }
-};
-
-class VampireBatEntity : public engine::Entity {
-public:
-    VampireBatEntity(float startX, float startY, float w, float h, SDL_Color fallback, float phaseSeed)
-        : Entity(startX, startY, w, h, fallback), animTime(phaseSeed) {}
-
-    const Sprite* sprite = nullptr;
-
-    // Animation only (game time); the position comes from the network.
-    void advanceWings(float dt) { animTime += dt; }
-
-    void render(SDL_Renderer* renderer, int windowWidth, int windowHeight) const override {
-        const SDL_FRect box{x, y, width, height};
-        if (!sprite || !sprite->texture) {
-            drawWorldRect(renderer, box, color, windowWidth, windowHeight);
-            return;
-        }
-        const int frame = static_cast<int>(animTime * kBigfellaFramesPerSecond);
-        sprite->draw(renderer, box, frame, velocityX < 0.0f, SDL_Color{255, 255, 255, 255}, windowWidth, windowHeight);
+    if (visual.sheet == SpriteSheet::Bat) {
+        const auto* body = scene.find<engine::object::Body>(id);
+        const bool flip = body && body->velocityX < 0.0f;
+        if (!batSheet.texture) { drawWorldRect(renderer, view, fallback, windowWidth, windowHeight); return; }
+        batSheet.draw(renderer, view, static_cast<int>(seconds * kBigfellaFramesPerSecond), flip,
+                      SDL_Color{255, 255, 255, 255}, windowWidth, windowHeight);
+        return;
     }
 
-private:
-    float animTime;
-};
+    const auto& s = scene.get<Survivor>(id);
+    // Top-down view: show the hop as a modest lift so the sprite stays near its shadow.
+    const float lift = s.hop * 0.35f;
+    const SDL_FRect box{view.x, view.y - lift, view.w, view.h};
+    // A survivor who just respawned flickers see-through while the bats ignore them.
+    const bool blinkOff = s.graceSeconds > 0.0 && (gameTimeMs / 120) % 2 == 0;
+    if (s.hop > 0.0f) {  // shadow on the ground while hopping
+        drawWorldRect(renderer, SDL_FRect{view.x + 10, view.y + view.h - 8, view.w - 20, 8},
+                      SDL_Color{0, 0, 0, 90}, windowWidth, windowHeight);
+    }
+    if (!survivorSheet.texture) {
+        SDL_Color c = fallback;
+        if (blinkOff) c.a = 90;
+        drawWorldRect(renderer, box, c, windowWidth, windowHeight);
+        return;
+    }
+    const int frame = s.paused ? 0 : static_cast<int>(seconds * kNyxFramesPerSecond);
+    // The player's colour tints the sprite lightly so players can be told apart.
+    const SDL_Color tint{static_cast<Uint8>(155 + fallback.r * 100 / 255), static_cast<Uint8>(155 + fallback.g * 100 / 255),
+                         static_cast<Uint8>(155 + fallback.b * 100 / 255), 255};
+    SDL_SetTextureAlphaMod(survivorSheet.texture, blinkOff ? 90 : 255);
+    survivorSheet.draw(renderer, box, frame, s.facingX < 0.0f, tint, windowWidth, windowHeight);
+    SDL_SetTextureAlphaMod(survivorSheet.texture, 255);
+}
+
+// Draws a platform: its colour plus a simple pattern (the Texture component).
+// Every mark is a thin rectangle relative to the platform, so the pattern moves
+// with it and is clipped to its box. `view` is already projected by the camera.
+inline void drawPatterned(SDL_Renderer* renderer, const SDL_FRect& view, SDL_Color c, Pattern pattern,
+                          int windowWidth, int windowHeight) {
+    auto shade = [&](int d) {
+        return SDL_Color{static_cast<Uint8>(std::clamp(c.r + d, 0, 255)), static_cast<Uint8>(std::clamp(c.g + d, 0, 255)),
+                         static_cast<Uint8>(std::clamp(c.b + d, 0, 255)), 255};
+    };
+    const SDL_Color dark = shade(-35), light = shade(30);
+    auto mark = [&](float x, float y, float w, float h, SDL_Color col) {  // clipped to the platform
+        const float x0 = std::max(view.x, view.x + x), y0 = std::max(view.y, view.y + y);
+        const float x1 = std::min(view.x + view.w, view.x + x + w), y1 = std::min(view.y + view.h, view.y + y + h);
+        if (x1 > x0 && y1 > y0) drawWorldRect(renderer, {x0, y0, x1 - x0, y1 - y0}, col, windowWidth, windowHeight);
+    };
+    auto grid = [&](float cellW, float cellH, bool offsetRows) {  // mortar lines
+        for (float y = cellH; y < view.h; y += cellH) mark(0, y - 1, view.w, 2, dark);
+        int row = 0;
+        for (float y = 0; y < view.h; y += cellH, ++row)
+            for (float x = (offsetRows && row % 2) ? cellW / 2 : cellW; x < view.w; x += cellW)
+                mark(x - 1, y, 2, cellH, dark);
+    };
+
+    drawWorldRect(renderer, view, c, windowWidth, windowHeight);
+    switch (pattern) {
+    case Pattern::Tombstone:  // a carved cross
+        mark(view.w * 0.44f, view.h * 0.18f, view.w * 0.12f, view.h * 0.42f, dark);
+        mark(view.w * 0.28f, view.h * 0.30f, view.w * 0.44f, view.h * 0.10f, dark);
+        break;
+    case Pattern::Brick: grid(32, 16, true); break;
+    case Pattern::Blocks:  // stone blocks and a dark doorway
+        grid(45, 45, false);
+        mark(view.w * 0.35f, view.h * 0.55f, view.w * 0.30f, view.h * 0.45f, shade(-70));
+        break;
+    case Pattern::Planks:  // wooden boards (sliding block)
+        for (float x = 20; x < view.w; x += 20) mark(x - 1, 0, 2, view.h, dark);
+        break;
+    case Pattern::Tiles:  // checkerboard
+        for (int iy = 0; iy * 35 < view.h; ++iy)
+            for (int ix = 0; ix * 35 < view.w; ++ix)
+                if ((ix + iy) % 2) mark(ix * 35.0f, iy * 35.0f, 35, 35, dark);
+        break;
+    case Pattern::Plain: break;
+    }
+    mark(0, 0, view.w, std::min(6.0f, view.h * 0.15f), light);  // lit top edge for depth
+}
+
+// Draws the spinning stick: a thick bar from the pivot to the tip, and a post
+// at the pivot. Points are in world space; `cameraX/Y` is the camera offset.
+inline void drawStick(SDL_Renderer* renderer, const SpinningStick& stick, SDL_Color colour, float cameraX,
+                      float cameraY, int windowWidth, int windowHeight) {
+    const SDL_FPoint end = stick.tip();
+    const float dx = end.x - stick.pivotX, dy = end.y - stick.pivotY, len = std::hypot(dx, dy);
+    if (len <= 0.0f) return;
+    const float nx = -dy / len * stick.thickness * 0.5f, ny = dx / len * stick.thickness * 0.5f;
+    auto screen = [&](float wx, float wy) {
+        return engine::Scaling::toScreenPoint(SDL_FPoint{wx - cameraX, wy - cameraY}, windowWidth, windowHeight);
+    };
+    const SDL_FColor c{colour.r / 255.0f, colour.g / 255.0f, colour.b / 255.0f, 1.0f};
+    SDL_Vertex v[4];
+    const SDL_FPoint corners[4] = {screen(stick.pivotX + nx, stick.pivotY + ny), screen(end.x + nx, end.y + ny),
+                                   screen(end.x - nx, end.y - ny), screen(stick.pivotX - nx, stick.pivotY - ny)};
+    for (int i = 0; i < 4; ++i) v[i] = SDL_Vertex{corners[i], c, SDL_FPoint{0, 0}};
+    const int indices[6] = {0, 1, 2, 0, 2, 3};
+    SDL_RenderGeometry(renderer, nullptr, v, 4, indices, 6);
+    // The post it turns on.
+    drawWorldRect(renderer, {stick.pivotX - cameraX - 18, stick.pivotY - cameraY - 18, 36, 36},
+                  SDL_Color{40, 34, 38, 255}, windowWidth, windowHeight);
+}
 
 } // namespace vampire
