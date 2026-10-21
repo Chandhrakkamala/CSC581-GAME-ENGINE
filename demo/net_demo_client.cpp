@@ -228,7 +228,6 @@ int main(int argc, char** argv) {
             if (isKeyJustPressed(SDL_SCANCODE_1)) app.setTimeScale(0.5);
             if (isKeyJustPressed(SDL_SCANCODE_2)) app.setTimeScale(1.0);
             if (isKeyJustPressed(SDL_SCANCODE_3)) app.setTimeScale(2.0);
-            if (isKeyJustPressed(SDL_SCANCODE_O)) engine::Scaling::toggleMode();
 
             // Snapshot input for the player task; ignore gameplay keys while
             // paused so a jump pressed during a pause does not fire on unpause.

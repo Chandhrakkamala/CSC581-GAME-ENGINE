@@ -1,0 +1,14 @@
+{
+  "head": "7c38a7df2a95c1beb7cfe30ffc10d007314460d4",
+  "source_sha256": "ab8d55a5a7c5a0277c82dc25178338d00b897356f581739c2f153279bde5d759",
+  "executable_sha256": "9d78c9232addc9232f9291cb3fd1a94e4595f688766de3912ab1a1eb303ae99e",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+  "cpu_count": 16,
+  "iterations": 1000,
+  "repetitions": 5,
+  "warmup": 50,
+  "outstanding_window": 1,
+  "static_policy": "initial manifest only",
+  "timing": "simulation through all client scene-application acknowledgments"
+}

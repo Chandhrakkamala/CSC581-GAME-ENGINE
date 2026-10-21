@@ -21,12 +21,12 @@ Run these commands in **MSYS2 MinGW x64**:
 
 ```bash
 pacman -Syu
-pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-sdl3
+pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-sdl3 mingw-w64-x86_64-sdl3-image
 # Project 2 networking:
 pacman -S --needed mingw-w64-x86_64-zeromq mingw-w64-x86_64-cppzmq mingw-w64-x86_64-pkgconf
 ```
 
-Without ZeroMQ installed, configure with `-DENGINE_WITH_NETWORKING=OFF`: the engine and both games still build, only the networking module and demo are skipped.
+Without ZeroMQ installed, configure with `-DENGINE_WITH_NETWORKING=OFF`: the engine, scaling demo, and offline Relic Run still build. Multiplayer targets and Vampire Survivors are skipped.
 
 Then, from the repository root:
 
@@ -38,7 +38,7 @@ cmake --build build
 ./build/chandhra_game.exe
 ```
 
-Ninja is used consistently so there is no ambiguity between `make` and `ninja`. `SDL3_image` should be added when PNG loading is implemented; the current rectangle-based games do not need it.
+Ninja is used consistently so there is no ambiguity between `make` and `ninja`. The full build also requires `SDL3_image` for Vampire Survivors sprites. Relic Run uses rectangles and has no external art assets.
 
 ### Build from PowerShell
 
@@ -55,7 +55,7 @@ cmake --build build
 
 To make that path available automatically in future PowerShell sessions, add `C:\msys64\mingw64\bin` to your Windows user `Path`. The temporary command above is safer while setting up because it changes only the current terminal session.
 
-Resize a window and press `P` to compare pixel and proportional scaling. In Relic Run, use `A`/`D` or the arrow keys to move, Space/`W`/Up to jump, `R` to reset, and Escape to quit.
+Resize a window and press `O` to compare pixel and proportional scaling. In Relic Run, use `A`/`D` or the arrow keys to move, Space/`W`/Up to jump, `R` to reset, and Escape to quit.
 
 ## Milestone 1 map
 
@@ -66,13 +66,19 @@ Resize a window and press `P` to compare pixel and proportional scaling. In Reli
 - Generic AABB detection: `Collision.hpp`, `Collision.cpp`
 - Pixel/proportional rendering: `Scaling.hpp`, `Scaling.cpp`
 
-`raghav_game` is the rectangle-based Relic Run implementation. It is an original, finite Level 1-style platform room inspired by the structure of Dangerous Dave: collect the required golden relic from the high tier, avoid fire and a patrolling enemy, then reach the unlocked exit. Fifteen optional jewels are spread across five elevated tiers and increase the visible score, but are not required for completion. The room uses 20 deliberate brick and amber platforms. The penultimate tier has five balanced platforms, including a centered block and jewel platforms at both outer edges, while the tier below has four blocks that support the climb. One centered long amber shelf is reserved for the moving enemy. Reset restores the player, hazards, relic, exit, jewels, and score. A muted brick-red frame, amber stone platforms, and high-contrast simple shapes deliberately evoke an early arcade-platform presentation while keeping the game asset-free for Milestone 1. It demonstrates the required entity types, selective gravity, controls, landing, hazard reset, a finite ending, and scaling. `chandhra_game` is Vampire Survivors, a multiplayer survival game described under "Vampire Survivors (multiplayer)" below. Both still require the manual rubric checks before either is described as a complete individual submission.
+`raghav_game` is Relic Run, a two-screen platform game. Cross the pit on the horizontal shuttle, ride the vertical lift, collect the golden relic on the far-right tier, and return to the left exit. Fifteen jewels are optional. Death or R resets your own progress; shared mover phases continue. Four hidden spawns and a hidden pit death zone are represented by scene objects. F2 outlines hidden objects for inspection. The game uses existing colored rectangles and no external art assets.
+
+Milestone 3 stores objects in typed component maps under `engine/object/`. `RelicRunWorld` owns simulation and rules; `RelicRun` handles SDL input/rendering. Clients and server construct matching level definitions and exchange dynamic state by ID. The server owns shared movers; each client owns its player and personal progress.
+
+After collecting the relic and reaching the left exit, a completion screen shows the jewel count. Press R to restart or Escape to quit. Run `ctest --test-dir build --output-on-failure` after building; the presentation regression checks completion/restart in both scaling modes at three window sizes without opening a window.
+
+Benchmark commands, timing limitations, and measured results are in [the benchmark notes](benchmarks/README.md). Committed performance evidence is under `docs/milestone3-evidence/experiments/`. Local planning guides and routine execution logs are outside this commit.
 
 ## Relic Run (multiplayer)
 
 `raghav_game` remains the offline game. The networked individual game has a
 separate SDL client and a headless server. Its explorers travel through the
-same level; the server owns one moving platform and the patrol enemy. Each
+same level; the server owns a horizontal shuttle, a vertical lift, and the patrol enemy. Each
 player's jewels, relic, and exit progress belong to that player's own run.
 
 | Mode | Server terminal | Each client terminal |
@@ -80,7 +86,9 @@ player's jewels, relic, and exit progress belong to that player's own run.
 | Client-server | `./build/raghav_server.exe` | `./build/raghav_multiplayer.exe` |
 | Hybrid peer-to-peer | `./build/raghav_server.exe --p2p` | `./build/raghav_multiplayer.exe --p2p` |
 
-Open three client processes to demonstrate three players. Controls: A/D or
+Both endpoints default to text. To use binary snapshots, pass `--format binary` to the server and every client. Mode, codec, and level version must match.
+
+Open four client processes for the Milestone 3 demonstration. A fifth client is covered by the transport tests. Controls: A/D or
 arrows move, Space/W/Up jump, R resets your run, P pauses your game time,
 1/2/3 select 0.5x/1x/2x, O changes render scaling, and Escape quits.
 The multiplayer client uses two frame tasks: local gameplay on the main
