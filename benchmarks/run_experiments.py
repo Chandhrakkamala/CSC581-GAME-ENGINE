@@ -24,7 +24,7 @@ def trial(executable, codec, clients, static, moving, iterations):
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             workers.append(worker)
             processes.append(worker)
-        output, error = server.communicate(timeout=120)
+        output, error = server.communicate(timeout=900)
         if server.returncode:
             raise RuntimeError(f'server exited {server.returncode}: {error}')
         for worker in workers:
