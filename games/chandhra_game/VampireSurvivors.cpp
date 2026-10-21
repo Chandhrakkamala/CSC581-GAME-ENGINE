@@ -123,9 +123,15 @@ int main(int argc, char** argv) {
     bool spritesLoaded = false, showHidden = options.showHidden;
 
     // Survival timer: anchored to real time and paused with the game, so a
-    // player at 2x cannot earn time faster against the shared bats. It
-    // restarts whenever the survivor dies.
+    // player at 2x cannot earn time faster against the shared bats. A run
+    // starts when the survivor (re)spawns: on joining (once the server has
+    // assigned our ID) and after every death. A restarted timer keeps the
+    // game's paused state, so pausing still stops the clock.
     auto survival = std::make_unique<Timeline>(app.realTimeline(), 1'000'000);  // ms
+    auto restartSurvival = [&] {
+        survival = std::make_unique<Timeline>(app.realTimeline(), 1'000'000);
+        if (app.isPaused()) survival->pause();
+    };
     std::unique_ptr<Timeline> flash;  // red flash after a death, on GAME time
     auto survivalSeconds = [&] { return static_cast<double>(survival->getTime()) / 1000.0; };
 
@@ -148,7 +154,7 @@ int main(int argc, char** argv) {
             const double lasted = survivalSeconds();
             std::cout << (event == Event::Caught ? "Caught by a bat" : event == Event::Hit ? "Hit by the spinning stick" : "Fell in")
                       << " after " << lasted << " s - back to a spawn point.\n";
-            survival = std::make_unique<Timeline>(app.realTimeline(), 1'000'000);
+            restartSurvival();
             flash = std::make_unique<Timeline>(app.gameTimeline(), 1000);  // ms of game time
             announce = true;
         }
@@ -187,7 +193,11 @@ int main(int argc, char** argv) {
             }
 
             if (session) {
+                const uint32_t previousId = world.networkId();
                 world.assignPlayer(session->localId());  // colour + start spawn, once known
+                // Joining (or rejoining with a new ID) respawns the survivor, so
+                // the run starts now: time spent waiting to connect is not counted.
+                if (world.networkId() != previousId) restartSurvival();
                 world.applySnapshot(fetched);            // replication: snapshot -> scene
             }
             if (frameCount == 0 && options.startX >= 0) {
