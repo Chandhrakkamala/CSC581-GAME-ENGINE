@@ -20,6 +20,7 @@ add_library(game_engine
     engine/src/Engine.cpp engine/src/Entity.cpp engine/src/Physics.cpp
     engine/src/Input.cpp engine/src/Collision.cpp engine/src/Scaling.cpp
     engine/src/HeadlessLoop.cpp
+    engine/src/event/EventManager.cpp
     # Project 2, Section 1: time
     engine/src/time/Clock.cpp engine/src/time/Timeline.cpp engine/src/time/FrameTiming.cpp
     engine/src/time/Sleep.cpp
