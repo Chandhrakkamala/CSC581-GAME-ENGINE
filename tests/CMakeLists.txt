@@ -1,3 +1,11 @@
+add_executable(event_manager_tests EventManagerTests.cpp)
+target_link_libraries(event_manager_tests PRIVATE game_engine)
+add_test(NAME event_manager_tests COMMAND event_manager_tests)
+if(WIN32)
+    set_tests_properties(event_manager_tests PROPERTIES
+        ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+endif()
+
 add_executable(milestone1_engine_intent_tests
     EngineIntentTests.cpp
 )
