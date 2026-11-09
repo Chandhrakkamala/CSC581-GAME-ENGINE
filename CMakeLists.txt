@@ -20,12 +20,15 @@ add_library(game_engine
     engine/src/Engine.cpp engine/src/Entity.cpp engine/src/Physics.cpp
     engine/src/Input.cpp engine/src/Collision.cpp engine/src/Scaling.cpp
     engine/src/HeadlessLoop.cpp
-    engine/src/event/EventManager.cpp
     # Project 2, Section 1: time
     engine/src/time/Clock.cpp engine/src/time/Timeline.cpp engine/src/time/FrameTiming.cpp
     engine/src/time/Sleep.cpp
     # Project 2, Section 3: multithreaded loop
     engine/src/thread/FrameScheduler.cpp
+    # Milestone 4: events
+    engine/src/event/EventManager.cpp engine/src/event/EventRegistry.cpp
+    engine/src/event/CoreEvents.cpp engine/src/event/SceneState.cpp
+    engine/src/event/ReplayController.cpp
 )
 target_include_directories(game_engine PUBLIC engine/include)
 target_link_libraries(game_engine PUBLIC SDL3::SDL3 Threads::Threads)
@@ -52,7 +55,7 @@ if(ENGINE_WITH_NETWORKING)
         engine/src/net/WireCodec.cpp
         engine/src/net/Message.cpp engine/src/net/Protocol.cpp
         engine/src/net/ClientSession.cpp engine/src/net/PeerSession.cpp
-        engine/src/net/GameServer.cpp
+        engine/src/net/GameServer.cpp engine/src/net/NetworkEventBridge.cpp
     )
     target_include_directories(game_engine_net PUBLIC engine/include ${CPPZMQ_INCLUDE_DIR})
     target_link_libraries(game_engine_net PUBLIC game_engine PkgConfig::ZMQ)

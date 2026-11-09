@@ -33,6 +33,10 @@ struct Ports {
 //   WORLD <serverTimeUs> <tick> <mode>  (+ E lines, + P lines)   server PUB
 //   PLAYER <id> <seq>  (+ one E line)               peer PUB (Section 5)
 //   TIME -> TIME <worldTimeUs>                      peer time sync (option 2)
+//   EVENT <source> <seq> <timestampUs> <name> <key=value>...   (Milestone 4)
+//        client -> its channel (source must be the client's id), and
+//        server -> everyone on the PUB socket. The payload is the
+//        EventTypeRegistry's key=value tokens, one Message field each.
 namespace msg {
 inline constexpr const char* Join = "JOIN";
 inline constexpr const char* Welcome = "WELCOME";
@@ -44,6 +48,7 @@ inline constexpr const char* Unknown = "UNKNOWN";
 inline constexpr const char* World = "WORLD";
 inline constexpr const char* Player = "PLAYER";
 inline constexpr const char* Time = "TIME";
+inline constexpr const char* Event = "EVENT";  // Milestone 4
 }
 
 enum class ServerMode {

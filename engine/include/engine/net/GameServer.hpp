@@ -65,6 +65,17 @@ public:
     GameServer& operator=(const GameServer&) = delete;
 
     void setSimulation(SimulateFn simulate) { simulate_ = std::move(simulate); }
+
+    // Milestone 4. Called on a client's server thread (NOT the simulation
+    // thread) for every EVENT message that client sends. The handler must only
+    // hand the message over, e.g. NetworkEventBridge::receive, which queues it
+    // for the simulation thread. Set before run().
+    using EventHandler = std::function<void(uint32_t clientId, const Message&)>;
+    void setEventHandler(EventHandler handler) { eventHandler_ = std::move(handler); }
+    // Thread-safe. Publishes an EVENT message to every client. Because a PUB
+    // socket can drop messages, each event is re-published for about one second
+    // and receivers drop the duplicates by (source, seq).
+    void publishEvent(const Message& event);
     // Configure before run(); the simulation thread then owns this scene.
     object::Scene& scene() { return scene_; }
 
@@ -112,6 +123,11 @@ private:
     std::thread joinThread_;
     uint64_t tickCount_ = 0;
     object::Scene scene_;
+
+    struct OutgoingEvent { std::string wire; int64_t firstMs = 0; int64_t lastMs = 0; int sends = 0; };
+    EventHandler eventHandler_;
+    std::mutex eventMutex_;
+    std::vector<OutgoingEvent> eventOutbox_;
 };
 
 } // namespace engine::net
