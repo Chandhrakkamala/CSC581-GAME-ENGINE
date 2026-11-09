@@ -13,8 +13,14 @@
 // camera scroll the 3840-wide world sideways when the survivor touches them.
 //
 // Controls: WASD/arrows move, Space hops (clears narrow gaps), P pause,
-// 1/2/3 speed 0.5x/1x/2x, O scaling mode, F2 show hidden objects, Esc quit.
+// 1/2/3 speed 0.5x/1x/2x, F2 show hidden objects, Esc quit.
+//
+// Milestone 4: input, collisions, deaths and spawns are events (VampireGame).
+// The server judges deaths. When YOU die the game automatically replays the
+// last seconds (kill-cam); there are no replay keys.
 #include "VampireEntities.hpp"
+#include "VampireAudio.hpp"
+#include "VampireGame.hpp"
 #include "VampireWorld.hpp"
 
 #include "engine/Engine.hpp"
@@ -100,7 +106,9 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    engine::Engine app("Vampire Survivors", static_cast<int>(kViewWidth), static_cast<int>(kViewHeight));
+    // The window opens at 1280x720 and can be resized freely: the game always draws a
+    // fixed 1920x1080 view that is scaled to fit (letterboxed, never stretched).
+    engine::Engine app("Vampire Survivors", 1280, 720);
     if (!app.initialize()) return 1;
     app.setMaxFrameRate(144);
 
@@ -115,25 +123,21 @@ int main(int argc, char** argv) {
         session->start(app.gameTimeline());  // send rate follows OUR game time
     }
 
-    // Offline, this client is the authority: it moves the platforms and bats.
-    VampireWorld world(/*authority=*/options.offline, /*withLocalPlayer=*/true);
-    if (options.offline) world.assignPlayer(1);
+    // Offline, this client is the authority: it moves the platforms and bats
+    // and judges deaths itself. Online, events go to the server's rules.
+    vampire::GameConfig gameConfig;
+    gameConfig.offline = options.offline;
+    if (options.offline) gameConfig.rules.log = [](const std::string& line) { std::cout << line << std::endl; };
+    vampire::VampireGame game(app.gameTimeline(), gameConfig, [&session](const engine::net::Message& m) {
+        if (session) session->sendEvent(m);
+    });
+    VampireWorld& world = game.world();
+    vampire::Chime chime;   // the night director's guide calls out with a sound
 
     Sprite nyx, bigfella;
     bool spritesLoaded = false, showHidden = options.showHidden;
 
-    // Survival timer: anchored to real time and paused with the game, so a
-    // player at 2x cannot earn time faster against the shared bats. A run
-    // starts when the survivor (re)spawns: on joining (once the server has
-    // assigned our ID) and after every death. A restarted timer keeps the
-    // game's paused state, so pausing still stops the clock.
-    auto survival = std::make_unique<Timeline>(app.realTimeline(), 1'000'000);  // ms
-    auto restartSurvival = [&] {
-        survival = std::make_unique<Timeline>(app.realTimeline(), 1'000'000);
-        if (app.isPaused()) survival->pause();
-    };
     std::unique_ptr<Timeline> flash;  // red flash after a death, on GAME time
-    auto survivalSeconds = [&] { return static_cast<double>(survival->getTime()) / 1000.0; };
 
     std::vector<EntityState> fetched;  // worker task output: newest snapshot
     Controls input;                    // main thread -> gameplay task
@@ -145,21 +149,18 @@ int main(int argc, char** argv) {
     // Task 1 (main thread): the local survivor. Only this task touches the
     // scene while the frame runs; the snapshot was applied before the fork.
     scheduler.addTask([&](float dt) {
-        const bool paused = app.isPaused();
-        if (options.offline)
-            world.simulateShared(dt, app.gameTimeline().getTime(), {world.localState(survivalSeconds(), app.timeScale())});
-        const Event event = world.step(dt, input, paused);
-        world.updateScroll();  // side-scrolling boundaries -> camera
-        if (event != Event::None) {
-            const double lasted = survivalSeconds();
-            std::cout << (event == Event::Caught ? "Caught by a bat" : event == Event::Hit ? "Hit by the spinning stick" : "Fell in")
-                      << " after " << lasted << " s - back to a spawn point.\n";
-            restartSurvival();
+        game.setSpeed(app.timeScale());
+        game.tick(dt, app.gameTimeline().getTime(), input, app.isPaused());
+        if (game.takeFlash()) {
+            std::cout << "Died (" << game.lastDeathCause() << ") - replaying the last seconds.\n";
             flash = std::make_unique<Timeline>(app.gameTimeline(), 1000);  // ms of game time
             announce = true;
         }
-        if (session && world.networkId() != 0)
-            session->setLocalState(world.localState(survivalSeconds(), app.timeScale()));
+        if (game.takeGuideCall()) {
+            std::cout << "A guide appeared: you stood still - move!\n";
+            chime.play();
+        }
+        if (session && world.networkId() != 0) session->setLocalState(game.reportedState());
     });
     // Task 2 (worker): fetch the newest snapshot from the network thread.
     scheduler.addTask([&](float) {
@@ -174,7 +175,6 @@ int main(int argc, char** argv) {
             if (isKeyJustPressed(SDL_SCANCODE_ESCAPE)) { app.stop(); return; }
             if (isKeyJustPressed(SDL_SCANCODE_P)) {
                 app.togglePause();
-                if (app.isPaused()) survival->pause(); else survival->unpause();
                 announce = true;  // the bats must learn at once to ignore / chase us
             }
             if (isKeyJustPressed(SDL_SCANCODE_1)) app.setTimeScale(0.5);
@@ -193,12 +193,9 @@ int main(int argc, char** argv) {
             }
 
             if (session) {
-                const uint32_t previousId = world.networkId();
-                world.assignPlayer(session->localId());  // colour + start spawn, once known
-                // Joining (or rejoining with a new ID) respawns the survivor, so
-                // the run starts now: time spent waiting to connect is not counted.
-                if (world.networkId() != previousId) restartSurvival();
-                world.applySnapshot(fetched);            // replication: snapshot -> scene
+                game.assignPlayer(session->localId());   // colour + start spawn, once known
+                for (const auto& message : session->drainEvents()) game.receiveEvent(message);  // server events
+                game.applySnapshot(fetched);             // replication: snapshot -> scene (not during the kill-cam)
             }
             if (frameCount == 0 && options.startX >= 0) {
                 auto& t = world.scene().get<engine::object::Transform>(kLocalPlayer);
@@ -210,6 +207,10 @@ int main(int argc, char** argv) {
             announce = false;
         },
         [&](SDL_Renderer* renderer, int width, int height) {
+            // Resizable window: fit the fixed game view to whatever size the window has.
+            SDL_SetRenderLogicalPresentation(renderer, static_cast<int>(kViewWidth), static_cast<int>(kViewHeight),
+                                             SDL_LOGICAL_PRESENTATION_LETTERBOX);
+            engine::Scaling::setMode(engine::Scaling::Mode::Pixel);  // the O key's stretch mode would scale twice
             if (!spritesLoaded) {
                 nyx.load(renderer, kNyxSheet, kNyxFrames);
                 bigfella.load(renderer, kBigfellaSheet, kBigfellaFrames);
@@ -223,10 +224,31 @@ int main(int argc, char** argv) {
             // boundaries moved during the frame.
             const engine::object::Camera& camera = world.camera();
             const SDL_FRect fullView{0, 0, kViewWidth, kViewHeight};
-            drawWorldRect(renderer, fullView, SDL_Color{34, 110, 44, 255}, width, height);  // grass
-            outline(renderer, camera.project({kWorldMargin, kWorldMargin, kWorldWidth - 2 * kWorldMargin,
-                                              kWorldHeight - 2 * kWorldMargin}),
-                    SDL_Color{60, 44, 30, 255}, width, height);  // fence
+            // Ground and border: black surround, grass in alternating vertical
+            // stripes that scroll with the world, and a thick brown fence.
+            drawWorldRect(renderer, fullView, SDL_Color{0, 0, 0, 255}, width, height);
+            const auto clipped = [&](SDL_FRect r) {  // keep drawing inside the view
+                const float x0 = std::max(r.x, 0.0f), y0 = std::max(r.y, 0.0f);
+                const float x1 = std::min(r.x + r.w, kViewWidth), y1 = std::min(r.y + r.h, kViewHeight);
+                return SDL_FRect{x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+            };
+            const auto fill = [&](SDL_FRect r, SDL_Color c) {
+                r = clipped(r);
+                if (r.w > 0 && r.h > 0) drawWorldRect(renderer, r, c, width, height);
+            };
+            const float arenaX = kWorldMargin, arenaY = kWorldMargin;
+            const float arenaW = kWorldWidth - 2 * kWorldMargin, arenaH = kWorldHeight - 2 * kWorldMargin;
+            constexpr float kStripe = 176.0f, kFence = 14.0f;
+            for (int i = 0; i * kStripe < arenaW; ++i) {
+                const float w = std::min(kStripe, arenaW - i * kStripe);
+                fill(camera.project({arenaX + i * kStripe, arenaY, w, arenaH}),
+                     i % 2 == 0 ? SDL_Color{27, 73, 33, 255} : SDL_Color{20, 63, 26, 255});
+            }
+            const SDL_Color fence{72, 50, 34, 255};
+            fill(camera.project({arenaX, arenaY, arenaW, kFence}), fence);                       // top
+            fill(camera.project({arenaX, arenaY + arenaH - kFence, arenaW, kFence}), fence);     // bottom
+            fill(camera.project({arenaX, arenaY, kFence, arenaH}), fence);                       // left
+            fill(camera.project({arenaX + arenaW - kFence, arenaY, kFence, arenaH}), fence);     // right
 
             auto drawRects = [&](const std::vector<ObjectId>& ids) {
                 for (auto id : ids) {
@@ -282,6 +304,11 @@ int main(int argc, char** argv) {
                     drawWorldRect(renderer, fullView,
                                   SDL_Color{190, 0, 0, static_cast<Uint8>((1.0 - ms / 600.0) * 170.0)}, width, height);
                 else flash.reset();
+            }
+            if (game.replaying()) {  // kill-cam: tinted, with cinema bars
+                drawWorldRect(renderer, fullView, SDL_Color{40, 70, 160, 60}, width, height);
+                drawWorldRect(renderer, SDL_FRect{0, 0, kViewWidth, 46}, SDL_Color{0, 0, 0, 220}, width, height);
+                drawWorldRect(renderer, SDL_FRect{0, kViewHeight - 46, kViewWidth, 46}, SDL_Color{0, 0, 0, 220}, width, height);
             }
             if (app.isPaused()) drawWorldRect(renderer, fullView, SDL_Color{0, 0, 0, 120}, width, height);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);

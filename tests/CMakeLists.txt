@@ -96,6 +96,14 @@ if(TARGET chandhra_world)
     add_executable(vampire_world_tests VampireWorldTests.cpp)
     target_link_libraries(vampire_world_tests PRIVATE chandhra_world)
     add_test(NAME vampire_world_tests COMMAND vampire_world_tests)
+    add_executable(vampire_event_tests VampireEventTests.cpp)
+    target_link_libraries(vampire_event_tests PRIVATE chandhra_world)
+    add_test(NAME vampire_event_tests COMMAND vampire_event_tests)
+    if(WIN32)
+        set_tests_properties(vampire_event_tests PROPERTIES
+            ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}"
+        )
+    endif()
     if(WIN32)
         set_tests_properties(vampire_world_tests PROPERTIES
             ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}"

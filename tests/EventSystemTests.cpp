@@ -201,6 +201,19 @@ void bridgeIsThreadSafe() {
     require(client.handled.size() == 400, "all 400 events from two threads delivered once on the sim thread");
 }
 
+// An honest envelope (source == the connection) carrying somebody else's player id.
+void inputPayloadIsBoundToItsSender() {
+    const auto r = coreRegistry();
+    Node server(r, NetworkEventBridge::Role::Server, 0);
+    server.bridge->receive(5, toMessage(r, std::any(InputEvent{6, "jump", 1}), 5, 1));   // client 5 claims to be player 6
+    server.bridge->receive(5, toMessage(r, std::any(InputEvent{5, "jump", 1}), 5, 2));   // client 5 speaks as itself
+    server.bridge->pump(); server.ev.dispatchDue();
+    require(server.handled == std::vector<std::string>{"input:jump"}, "only the honest Input was delivered");
+    require(server.bridge->stats().unauthorized == 1 && server.bridge->stats().rejected == 1,
+            "the impersonating payload was rejected by authorize()");
+    require(server.origins.size() == 1 && server.ev.currentInfo() == nullptr, "no event escaped");
+}
+
 // ---------------------------------------------------------------- replay
 
 // A tiny deterministic game: a player runs right, a pit kills it, it respawns.
@@ -253,11 +266,56 @@ struct MiniGame final : StateProvider {
         ReplayController::FrameInput f;
         while (replay.nextFrame(f)) { simulate(f.dt, f.timeUs); ev.dispatchDue(); }
     }
-    void send(auto control) { ev.raise(control); ev.dispatchDue(); }
+    template <class Control> void send(Control control) { ev.raise(control); ev.dispatchDue(); }
     float playerX() { return scene.get<object::Transform>(1).x; }
 };
 
 int script(int frame) { return (frame >= 50 && frame < 60) ? 0 : 1; }  // hold right, release for 10 frames
+
+// Paused or slowed playback must still obey Resume / Stop with the documented loop.
+void pausedPlaybackStillObeysControls() {
+    MiniGame g;
+    g.replay.setRestoreAfterPlayback(false);
+    g.send(StartRecordingEvent{});
+    for (int i = 0; i < 40; ++i) g.frame(1);     // runs right the whole time
+    g.send(StopRecordingEvent{});
+    g.send(StartPlaybackEvent{});
+    require(g.replay.isPlaying(), "playback started");
+    for (int i = 0; i < 5; ++i) g.frame(0);
+    const float running = g.playerX();
+
+    g.ev.raise(PlaybackControlEvent{1.0, true});          // raised, NOT dispatched by the test
+    for (int i = 0; i < 3; ++i) g.frame(0);
+    const float frozen = g.playerX();
+    for (int i = 0; i < 5; ++i) g.frame(0);
+    require(g.playerX() == frozen && frozen > running - 1.0f, "pause took effect and playback holds still");
+
+    g.ev.raise(PlaybackControlEvent{1.0, false});         // Resume while paused
+    for (int i = 0; i < 4; ++i) g.frame(0);
+    require(g.playerX() > frozen, "Resume raised while paused was dispatched and playback moved on");
+
+    g.ev.raise(PlaybackControlEvent{1.0, true});
+    for (int i = 0; i < 2; ++i) g.frame(0);
+    g.ev.raise(StopPlaybackEvent{});                      // Stop while paused
+    g.frame(0);
+    require(!g.replay.isPlaying(), "Stop raised while paused was dispatched and ended playback");
+    const float afterStop = g.playerX();
+    g.frame(1);
+    require(g.playerX() != afterStop, "the live game continues straight after the Stop");
+
+    // Slow motion: a frame that does not advance still dispatches controls.
+    MiniGame h;
+    h.replay.setRestoreAfterPlayback(false);
+    h.send(StartRecordingEvent{});
+    for (int i = 0; i < 40; ++i) h.frame(1);
+    h.send(StopRecordingEvent{});
+    h.send(StartPlaybackEvent{});
+    h.send(PlaybackControlEvent{0.25, false});
+    h.frame(0);
+    h.ev.raise(StopPlaybackEvent{});
+    h.frame(0);   // quarter speed: this outer frame does not advance
+    require(!h.replay.isPlaying(), "Stop is not delayed until the next advancing frame in slow motion");
+}
 
 void replayReproducesTheRun() {
     MiniGame g;
@@ -355,6 +413,25 @@ void keyframeRepairsDrift() {
     require(g.scene.get<object::Renderable>(1).color.r != 1, "keyframe restored the diverged component");
 }
 
+void rollingWindowKeepsTheLastSecondsExactly() {
+    MiniGame g;
+    g.replay.setRollingWindow(50);
+    g.replay.setRestoreAfterPlayback(false);
+    g.send(StartRecordingEvent{});
+    for (int i = 0; i < 200; ++i) g.frame(1);
+    g.send(StopRecordingEvent{});
+    const auto& rec = g.replay.recording();
+    require(rec.frames.size() <= 50 + 30 && rec.frames.size() >= 50, "recording trimmed to the window (+ one keyframe interval)");
+    for (const auto& e : rec.events) require(e.frame < rec.frames.size(), "event frames re-indexed into the window");
+    const float endX = g.playerX(); const int endDeaths = g.deaths;
+    g.send(StartPlaybackEvent{});
+    int guard = 0;
+    while (g.replay.isPlaying() && guard++ < 1000) g.frame(0);
+    require(g.replay.lastReport().completed && g.replay.lastReport().effectsMatch,
+            "trimmed recording replays with matching effects: " + g.replay.lastReport().firstMismatch);
+    require(g.playerX() == endX && g.deaths == endDeaths, "trimmed replay ends in the recorded final state");
+}
+
 void sceneSnapshotRestoresDestroyedObjects() {
     object::Scene scene;
     scene.create(7); scene.set(7, object::Transform{1, 2, 3, 4}); scene.set(7, object::Body{5, 6, true});
@@ -404,9 +481,11 @@ int main() {
         {"wireCompatibility", wireCompatibility}, {"bridgeRules", bridgeRules},
         {"bridgeIsThreadSafe", bridgeIsThreadSafe}, {"replayReproducesTheRun", replayReproducesTheRun},
         {"playbackRestoresLiveStateAndControls", playbackRestoresLiveStateAndControls},
-        {"speedControl", speedControl}, {"keyframeRepairsDrift", keyframeRepairsDrift},
+        {"speedControl", speedControl}, {"rollingWindowKeepsTheLastSecondsExactly", rollingWindowKeepsTheLastSecondsExactly}, {"keyframeRepairsDrift", keyframeRepairsDrift},
         {"sceneSnapshotRestoresDestroyedObjects", sceneSnapshotRestoresDestroyedObjects},
         {"collisionAndInputHelpers", collisionAndInputHelpers},
+        {"inputPayloadIsBoundToItsSender", inputPayloadIsBoundToItsSender},
+        {"pausedPlaybackStillObeysControls", pausedPlaybackStillObeysControls},
     };
     int failed = 0;
     for (const auto& t : tests) {
