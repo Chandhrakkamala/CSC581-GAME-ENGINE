@@ -83,6 +83,10 @@ struct EventTypeInfo {
     Role role = Role::Effect;
     std::function<std::vector<std::string>(const std::any&)> serialize;
     std::function<std::any(const FieldReader&)> deserialize;
+    // Optional. Run by a SERVER bridge on an event a client sent: the payload and
+    // the authenticated sender id. Returning false rejects the event. This is how
+    // a payload is bound to its sender (e.g. InputEvent.playerId == sender).
+    std::function<bool(const std::any&, std::uint32_t)> authorize;
 };
 
 class EventTypeRegistry {
@@ -101,6 +105,16 @@ public:
             return std::any(std::in_place_type<E>, read(fields));
         };
         insert(std::move(info));
+    }
+
+    // Adds the sender check for an already registered event type.
+    template<class E>
+    void authorize(std::function<bool(const E&, std::uint32_t sender)> check) {
+        const auto it = byType_.find(std::type_index(typeid(E)));
+        if (it == byType_.end()) throw std::invalid_argument("authorize: event type is not registered");
+        it->second.authorize = [check = std::move(check)](const std::any& payload, std::uint32_t sender) {
+            return check(std::any_cast<const E&>(payload), sender);
+        };
     }
 
     const EventTypeInfo* find(const std::type_index& type) const;

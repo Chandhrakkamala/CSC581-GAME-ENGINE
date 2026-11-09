@@ -72,6 +72,8 @@ public:
     // Sessions that cannot carry events (peer-to-peer) ignore them.
     virtual void sendEvent(const Message&) {}
     virtual std::vector<Message> drainEvents() { return {}; }
+    // Events thrown away because the outgoing queue was full (never silent).
+    virtual std::size_t droppedEvents() const { return 0; }
 
     // One line for a HUD or console, e.g. "client #2 | 62 msg/s".
     virtual std::string statusText() = 0;

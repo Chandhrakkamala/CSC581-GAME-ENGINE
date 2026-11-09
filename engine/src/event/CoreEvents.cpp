@@ -16,6 +16,8 @@ void registerCoreEvents(EventTypeRegistry& r) {
             return InputEvent{static_cast<std::uint32_t>(f.u64("player")), f.str("action"),
                               f.f32Or("value", 1.0f)};
         });
+    // An Input event may only speak for the player who sent it.
+    r.authorize<InputEvent>([](const InputEvent& e, std::uint32_t sender) { return e.playerId == sender; });
     r.add<CollisionEvent>("Collision", Route::Local, Role::Effect,
         [](FieldWriter& w, const CollisionEvent& e) { w.put("a", e.a).put("b", e.b); },
         [](const FieldReader& f) { return CollisionEvent{f.u64("a"), f.u64("b")}; });

@@ -29,6 +29,10 @@
 //         events.dispatchDue();              // handlers, then observers
 //     }
 //
+// While playback is paused (or slowed) no frame advances, and nextFrame()
+// itself dispatches due events before it returns false, so Resume / Stop /
+// speed controls are never stuck waiting for a frame.
+//
 // Rules for deterministic games: simulate only from (state, dt, timeUs, events);
 // no wall-clock reads and no unseeded randomness inside the simulation.
 #include "engine/event/EventManager.hpp"

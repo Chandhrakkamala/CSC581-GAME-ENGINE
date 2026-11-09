@@ -59,9 +59,13 @@ public:
     // is reliable and ordered, and are retried until the server answers OK.
     void sendEvent(const Message& event) override {
         std::lock_guard<std::mutex> lock(m_);
-        if (eventOut_.size() >= kMaxQueuedEvents) eventOut_.pop_front();
+        if (eventOut_.size() >= kMaxQueuedEvents) {
+            eventOut_.pop_front();
+            if (eventsDropped_++ == 0) std::cerr << "[client] event queue full: dropping the oldest event\n";
+        }
         eventOut_.push_back(event);
     }
+    std::size_t droppedEvents() const override { return eventsDropped_.load(); }
     std::vector<Message> drainEvents() override {
         std::lock_guard<std::mutex> lock(m_);
         std::vector<Message> result(std::make_move_iterator(eventIn_.begin()),
@@ -335,6 +339,7 @@ private:
     std::optional<EntityState> localState_;
     std::vector<EntityState> world_;
     std::deque<Message> eventOut_;   // Milestone 4
+    std::atomic<std::size_t> eventsDropped_{0};
     std::deque<Message> eventIn_;    // Milestone 4
     int sendRate_ = 0;
 };

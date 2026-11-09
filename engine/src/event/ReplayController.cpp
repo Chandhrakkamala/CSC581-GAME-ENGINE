@@ -211,7 +211,14 @@ bool ReplayController::nextFrame(FrameInput& out) {
         finishPlayback(true);
         return false;
     }
-    if (paused_ || credit_ < 1.0) return false;
+    if (paused_ || credit_ < 1.0) {
+        // No frame advances this outer frame (paused, or slow motion). Control
+        // events (Resume, Stop, speed changes) still need a dispatch, otherwise
+        // a loop that only dispatches after simulating would never see them.
+        events_.dispatchDue();
+        if (mode_ != Mode::Playing) return nextFrame(out);   // a Stop took effect: carry on live
+        return false;
+    }
     credit_ -= 1.0;
 
     // Repair drift: if the live state no longer matches the recorded keyframe,

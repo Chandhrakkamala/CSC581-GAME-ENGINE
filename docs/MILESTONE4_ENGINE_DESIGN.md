@@ -67,6 +67,8 @@ while (replay.nextFrame(f)) {                   // live: once. playing: 0..n tim
 }
 ```
 
+While playback is paused (or in slow motion) no frame advances. `nextFrame()` itself dispatches due events before it returns false, so Resume / Stop / speed controls raised during a paused outer frame are never stuck waiting for a simulated frame. If a Stop takes effect there, `nextFrame()` carries straight on with the live frame.
+
 Rule for deterministic games: simulate only from (state, dt, timeUs, events); no wall-clock reads and no unseeded randomness in the simulation.
 
 ## 5. Limits (known, deliberate)
@@ -81,3 +83,16 @@ Rule for deterministic games: simulate only from (state, dt, timeUs, events); no
 ## 6. Tests
 
 `event_manager_tests` (existing), `event_system_tests` (manager additions, registry, codec compatibility, bridge rules including forged and spoofed events, two-thread inbox, replay equivalence, keyframe repair, pause and speed, scene snapshots, helpers), `event_network_tests` (real server and two clients, text and binary wire formats, exactly-once delivery despite repeats, forged Death refused).
+
+## 6. Delivery limits, baselines and authority (review findings)
+
+**Replay controls while paused.** The documented loop only dispatched after a simulated frame, so a Resume or Stop raised while playback was paused (or slowed) stayed queued forever. Fixed in `ReplayController::nextFrame()` (section 4). Test: `pausedPlaybackStillObeysControls`, which uses the documented loop unchanged and fails without the fix.
+
+**Event delivery is best effort, so persistent state needs a baseline.** The server repeats each event for about one second and receivers de-duplicate; queues are bounded (`ClientSession` drops the oldest outgoing event when 256 are queued, the bridge inbox rejects at 4096). Drops are no longer silent (`NetworkSession::droppedEvents()`, `NetworkEventBridge::Stats::overflowed`), but de-duplication cannot recover an event that never arrived. The rule for games: **an event announces, the snapshot records.** Anything that must survive loss, late join or reconnection is also part of the periodic world snapshot:
+* Vampire Survivors publishes its persistent mechanic state in every snapshot: the bats and guides as shared objects, and a `GameRules::baseline()` record (`kRulesStateId`) holding each player's death count and last respawn point.
+* `VampireGame::reconcile()` adopts the baseline when it first sees it (so a late joiner or a reconnecting client does not replay old deaths). If the server has counted a death of this player that no Death event reported for 1.5 s (longer than the server repeats an event), the client respawns where the server put it. The server's re-kill immunity (2 s) is longer than that wait.
+* Tests: `lostEventsAreRecoveredFromTheBaseline`, `lateJoinAndRejoinDoNotReplayOldDeaths`.
+
+**Authority: the sender is bound to the payload, and the payload is validated.**
+* Engine: `EventTypeRegistry::authorize<E>()` adds a check a server bridge runs on every event a client sends. `registerCoreEvents` binds `InputEvent.playerId` to the authenticated sender, so a client cannot send input for another player (the envelope check alone did not cover the payload). Rejections are counted in `Stats::unauthorized`. Test: `inputPayloadIsBoundToItsSender`.
+* Game: `GameRules::onInput` accepts only known actions (`move_x`, `move_y`, `hop`, `pause`), finite values in range (axes within -1..1, flags exactly 0 or 1), and ignores movement from a player who is watching a kill-cam (not in the live world). Deaths, spawns and target choice are never taken from a client: Death and Spawn are ToClients events, and the server derives actor and target from the authenticated source and its own world. Test: `serverValidatesInputPayloads`.

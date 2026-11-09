@@ -56,7 +56,7 @@ void NetworkEventBridge::onDispatched(const std::any& payload, const event::Even
 
 void NetworkEventBridge::receive(uint32_t from, const Message& message) {
     std::lock_guard<std::mutex> lock(m_);
-    if (inbox_.size() >= kMaxInbox) { ++stats_.rejected; return; }
+    if (inbox_.size() >= kMaxInbox) { ++stats_.rejected; ++stats_.overflowed; return; }
     inbox_.push_back(Inbound{from, message});
 }
 
@@ -113,6 +113,12 @@ void NetworkEventBridge::accept(const Inbound& inbound) {
     const std::vector<std::string> tokens(m.fields.begin() + 4, m.fields.end());
     auto payload = registry_.deserialize(name, tokens);
     if (!payload) return reject();
+    if (role_ == Role::Server && type->authorize && !type->authorize(*payload, source)) {
+        std::lock_guard<std::mutex> lock(m_);
+        ++stats_.unauthorized;
+        ++stats_.rejected;
+        return;
+    }
 
     event::EventInfo meta;
     meta.origin = event::Origin::Remote;

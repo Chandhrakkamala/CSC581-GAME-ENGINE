@@ -55,7 +55,12 @@ public:
     // Disabled while a replay plays, so regenerated events are not sent.
     void setEnabled(bool enabled) { enabled_ = enabled; }
 
-    struct Stats { std::size_t sent = 0, received = 0, duplicates = 0, rejected = 0; };
+    struct Stats {
+        std::size_t sent = 0, received = 0, duplicates = 0;
+        std::size_t rejected = 0;      // malformed, wrong route/sender, or failed authorize()
+        std::size_t unauthorized = 0;  // the part of `rejected` that failed authorize()
+        std::size_t overflowed = 0;    // dropped because the inbox was full (also in `rejected`)
+    };
     Stats stats() const;
 
 private:
