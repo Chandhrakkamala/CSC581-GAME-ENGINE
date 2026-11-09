@@ -156,6 +156,31 @@ void ReplayController::finishPlayback(bool completed) {
     if (listener_) listener_(false);
 }
 
+// Drops frames older than the rolling window. The latest keyframe at or before
+// the window's start becomes the initial snapshot; frame numbers shift down.
+void ReplayController::trimToWindow() {
+    if (window_ == 0 || recording_.frames.size() <= window_ + keyframeInterval_) return;
+    const std::uint64_t wanted = recording_.frames.size() - window_;
+    std::size_t pick = recording_.keyframes.size();
+    for (std::size_t i = 0; i < recording_.keyframes.size(); ++i) {
+        if (recording_.keyframes[i].frame <= wanted) pick = i;
+    }
+    if (pick == recording_.keyframes.size()) return;
+    const std::uint64_t cut = recording_.keyframes[pick].frame;
+    recording_.initial = recording_.keyframes[pick].state;
+    recording_.frames.erase(recording_.frames.begin(), recording_.frames.begin() + static_cast<std::ptrdiff_t>(cut));
+    recording_.keyframes.erase(recording_.keyframes.begin(), recording_.keyframes.begin() + static_cast<std::ptrdiff_t>(pick) + 1);
+    for (auto& key : recording_.keyframes) key.frame -= cut;
+    std::vector<RecordedEvent> kept;
+    for (auto& e : recording_.events) {
+        if (e.frame < cut) continue;
+        e.frame -= cut;
+        kept.push_back(std::move(e));
+    }
+    recording_.events = std::move(kept);
+    frameCounter_ -= cut;
+}
+
 // ---- the per-frame pair ----------------------------------------------------------
 
 void ReplayController::beginFrame(float liveDt, std::int64_t liveTimeUs) {
@@ -177,6 +202,7 @@ bool ReplayController::nextFrame(FrameInput& out) {
             }
             recording_.frames.push_back(RecordedFrame{liveDt_, liveTime_});
             ++frameCounter_;
+            trimToWindow();
         }
         return true;
     }

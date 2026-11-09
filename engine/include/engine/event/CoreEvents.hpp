@@ -77,6 +77,9 @@ public:
     // Raises an InputEvent only when `value` differs from the last one seen.
     // Returns true if an event was raised.
     bool set(EventManager& events, const std::string& action, float value);
+    // Forget what was last seen, so the next set() raises again. Call after a
+    // period in which input was suppressed (e.g. a replay played).
+    void reset() { last_.clear(); }
 private:
     std::uint32_t playerId_;
     std::map<std::string, float> last_;

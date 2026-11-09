@@ -88,6 +88,11 @@ public:
     // Register before recording. The provider must outlive the controller.
     void addStateProvider(const std::string& name, StateProvider& provider);
     void setKeyframeInterval(std::uint64_t frames) { keyframeInterval_ = frames ? frames : 1; }
+    // Keep only the last ~`frames` frames while recording (0 = keep everything).
+    // The oldest keyframe inside the window becomes the new initial snapshot,
+    // so what remains still replays exactly. A "kill-cam" uses this to show
+    // the last seconds of a life, not the whole life.
+    void setRollingWindow(std::uint64_t frames) { window_ = frames; }
     // Put the live world back when playback ends (default true).
     void setRestoreAfterPlayback(bool restore) { restoreAfter_ = restore; }
     // Called with true when playback starts and false when it ends. The game
@@ -120,6 +125,7 @@ private:
     void onDispatched(const std::any& payload, const EventInfo& info);
     bool admit(const std::type_index& type, Origin origin) const;
     void finishPlayback(bool completed);
+    void trimToWindow();
 
     EventManager& events_;
     const EventTypeRegistry& registry_;
@@ -131,6 +137,7 @@ private:
     Mode mode_ = Mode::Idle;
     Recording recording_;
     std::uint64_t keyframeInterval_ = 60;
+    std::uint64_t window_ = 0;
     bool restoreAfter_ = true;
     std::size_t unrecorded_ = 0;
 

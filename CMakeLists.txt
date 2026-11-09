@@ -101,7 +101,7 @@ endif()
 # Vampire Survivors (multiplayer): game rules shared by client and server,
 # the SDL client, and the headless server. Needs the networking module.
 if(TARGET game_engine_net)
-    add_library(chandhra_world games/chandhra_game/VampireWorld.cpp)
+    add_library(chandhra_world games/chandhra_game/VampireWorld.cpp games/chandhra_game/VampireRules.cpp games/chandhra_game/VampireGame.cpp)
     target_include_directories(chandhra_world PUBLIC games/chandhra_game)
     target_link_libraries(chandhra_world PUBLIC game_engine_net)
 
