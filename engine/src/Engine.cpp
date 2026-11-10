@@ -69,6 +69,7 @@ bool Engine::run(const std::function<void(float)>& update,
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT) running_ = false;
+            Input::processEvent(event);
         }
         if (!running_) break;
 

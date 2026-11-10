@@ -91,6 +91,8 @@ void registryRoundTrip() {
     require(!r.serialize(std::any(Ping{1})), "unregistered type does not serialize");
     require(!r.deserialize("Nope", {}), "unknown name rejected");
     require(!r.deserialize("Death", {"entity=abc"}), "malformed number rejected");
+    require(!r.deserialize("Input", {"player=4294967297", "action=move_x", "value=1"}),
+            "oversized player id cannot wrap into another valid player's id");
     require(!r.deserialize("Death", {"killer=1"}), "missing required field rejected");
     require(!r.deserialize("Death", {"entity=1", "cause=%4"}), "truncated percent escape rejected");
     require(!r.deserialize("Death", {"entity=1", "bogus"}), "token without '=' rejected");

@@ -42,6 +42,7 @@ endif()
 # Networking (Project 2, Sections 2, 4, 5). Separate target so the games still
 # build on a machine without ZeroMQ: configure with -DENGINE_WITH_NETWORKING=OFF.
 option(ENGINE_WITH_NETWORKING "Build the ZeroMQ networking module and demo" ON)
+option(ENGINE_BUILD_CHANDHRA_GAME "Build Vampire Survivors and its individual game tests" ON)
 option(ENGINE_DECENTRALIZED_P2P "Section 5 option 2: peers with no central authority" ON)
 
 if(ENGINE_WITH_NETWORKING)
@@ -78,7 +79,7 @@ endif()
 
 add_library(relic_run_state games/raghav_game/RelicRunState.cpp)
 target_include_directories(relic_run_state PUBLIC games/raghav_game)
-add_library(relic_run_world games/raghav_game/RelicRunWorld.cpp)
+add_library(relic_run_world games/raghav_game/RelicRunWorld.cpp games/raghav_game/RelicRunReplay.cpp)
 target_link_libraries(relic_run_world PUBLIC game_engine relic_run_state)
 
 add_executable(raghav_game
@@ -88,19 +89,21 @@ add_executable(raghav_game
 target_link_libraries(raghav_game PRIVATE relic_run_world)
 
 if(TARGET game_engine_net)
+    add_library(relic_run_network games/raghav_game/RelicRunNetwork.cpp)
+    target_link_libraries(relic_run_network PUBLIC game_engine_net relic_run_world)
     add_executable(raghav_multiplayer
         games/raghav_game/multiplayer_main.cpp
         games/raghav_game/RelicRun.cpp
     )
-    target_link_libraries(raghav_multiplayer PRIVATE game_engine_net relic_run_world)
+    target_link_libraries(raghav_multiplayer PRIVATE relic_run_network)
 
     add_executable(raghav_server games/raghav_game/server.cpp)
-    target_link_libraries(raghav_server PRIVATE game_engine_net relic_run_world)
+    target_link_libraries(raghav_server PRIVATE relic_run_network)
 endif()
 
 # Vampire Survivors (multiplayer): game rules shared by client and server,
 # the SDL client, and the headless server. Needs the networking module.
-if(TARGET game_engine_net)
+if(TARGET game_engine_net AND ENGINE_BUILD_CHANDHRA_GAME)
     add_library(chandhra_world games/chandhra_game/VampireWorld.cpp games/chandhra_game/VampireRules.cpp games/chandhra_game/VampireGame.cpp)
     target_include_directories(chandhra_world PUBLIC games/chandhra_game)
     target_link_libraries(chandhra_world PUBLIC game_engine_net)
@@ -123,9 +126,23 @@ if(TARGET game_engine_net)
     add_executable(chandhra_server games/chandhra_game/VampireServer.cpp)
     target_link_libraries(chandhra_server PRIVATE chandhra_world)
 else()
-    message(STATUS "Vampire Survivors skipped: it needs ENGINE_WITH_NETWORKING=ON")
+    message(STATUS "Vampire Survivors skipped (networking or ENGINE_BUILD_CHANDHRA_GAME is disabled)")
 endif()
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
+endif()
+
+if(WIN32 AND MINGW)
+    foreach(app raghav_game raghav_multiplayer raghav_server)
+        if(TARGET ${app})
+            add_custom_command(TARGET ${app} POST_BUILD
+                COMMAND ${CMAKE_COMMAND}
+                    "-DPROGRAM=$<TARGET_FILE:${app}>"
+                    "-DDESTINATION=$<TARGET_FILE_DIR:${app}>"
+                    "-DRUNTIME_DIR=${MINGW_RUNTIME_DIRECTORY}"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CopyRuntime.cmake"
+                VERBATIM)
+        endif()
+    endforeach()
 endif()
