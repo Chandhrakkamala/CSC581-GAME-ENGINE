@@ -44,6 +44,16 @@ public:
         alive_.insert(id);
         return id;
     }
+    // NEW (Milestone 4, replay): bring back an object with its ORIGINAL id,
+    // e.g. an enemy that was killed after a snapshot was taken. create() cannot
+    // do this because IDs are never reused. Components must be set again.
+    ObjectId recreate(ObjectId id) {
+        if (id == 0) throw std::invalid_argument("Object ID is zero");
+        used_.insert(id);
+        alive_.insert(id);
+        pending_.erase(id);
+        return id;
+    }
     bool contains(ObjectId id) const { return alive_.count(id) != 0; }
     bool wasUsed(ObjectId id) const { return used_.count(id) != 0; }
     std::size_t size() const { return alive_.size(); }

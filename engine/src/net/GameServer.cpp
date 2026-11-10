@@ -45,6 +45,13 @@ void GameServer::log(const std::string& text) const {
     if (config_.verbose) std::cout << "[server] " << text << std::endl;
 }
 
+void GameServer::publishEvent(const Message& event) {
+    OutgoingEvent out;
+    out.wire = encodeWire(event, config_.format);
+    std::lock_guard<std::mutex> lock(eventMutex_);
+    if (eventOutbox_.size() < 1024) eventOutbox_.push_back(std::move(out));
+}
+
 // ---------------------------------------------------------------- run
 
 void GameServer::run() {
@@ -220,6 +227,8 @@ void GameServer::clientLoop(uint32_t id, int port, std::shared_ptr<std::promise<
                     return;
                 }
                 it->second.lastSeenMs = realMs();
+                // (the stale-client check above already proved field 0 == id,
+                //  so a client can only ever speak as itself)
                 if (request->type == msg::State && !request->entities.empty()) {
                     EntityState state = request->entities.front();
                     state.id = id;
@@ -227,6 +236,7 @@ void GameServer::clientLoop(uint32_t id, int port, std::shared_ptr<std::promise<
                     it->second.state = std::move(state);
                 }
             }
+            if (request->type == msg::Event && eventHandler_) eventHandler_(id, *request);
             if (config_.replyDelayMs>0) std::this_thread::sleep_for(std::chrono::milliseconds(config_.replyDelayMs));
             detail::sendText(rep, okReply);
         }
@@ -316,6 +326,24 @@ void GameServer::tick(float dt, int64_t serverTimeUs) {
     }
 
     detail::sendText(*zmq_->publisher, encodeWire(world,config_.format), zmq::send_flags::dontwait);
+
+    // Milestone 4: events ride on the same PUB socket, on the EVENT topic.
+    // First send is immediate; repeats every 100 ms for 1 s cover a dropped
+    // message. Receivers deduplicate.
+    {
+        std::lock_guard<std::mutex> lock(eventMutex_);
+        const int64_t now = realMs();
+        for (auto& out : eventOutbox_) {
+            if (out.sends == 0) out.firstMs = now;
+            if (out.sends == 0 || now - out.lastMs >= 100) {
+                detail::sendText(*zmq_->publisher, out.wire, zmq::send_flags::dontwait);
+                out.lastMs = now;
+                ++out.sends;
+            }
+        }
+        eventOutbox_.erase(std::remove_if(eventOutbox_.begin(), eventOutbox_.end(),
+            [&](const OutgoingEvent& out) { return now - out.firstMs > 1000; }), eventOutbox_.end());
+    }
 }
 
 } // namespace engine::net

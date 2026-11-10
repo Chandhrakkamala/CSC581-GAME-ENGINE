@@ -26,6 +26,7 @@ namespace {
 using namespace std::chrono_literals;
 
 constexpr int64_t kRejoinAfterMs = 5'000;
+constexpr std::size_t kMaxQueuedEvents = 256;
 
 class ClientSession final : public NetworkSession {
 public:
@@ -53,6 +54,25 @@ public:
     }
 
     void sendNow() override { sendNow_ = true; }
+
+    // Milestone 4. Events go out on the same REQ/REP channel as STATE, which
+    // is reliable and ordered, and are retried until the server answers OK.
+    void sendEvent(const Message& event) override {
+        std::lock_guard<std::mutex> lock(m_);
+        if (eventOut_.size() >= kMaxQueuedEvents) {
+            eventOut_.pop_front();
+            if (eventsDropped_++ == 0) std::cerr << "[client] event queue full: dropping the oldest event\n";
+        }
+        eventOut_.push_back(event);
+    }
+    std::size_t droppedEvents() const override { return eventsDropped_.load(); }
+    std::vector<Message> drainEvents() override {
+        std::lock_guard<std::mutex> lock(m_);
+        std::vector<Message> result(std::make_move_iterator(eventIn_.begin()),
+                                    std::make_move_iterator(eventIn_.end()));
+        eventIn_.clear();
+        return result;
+    }
 
     std::vector<EntityState> remoteEntities() override {
         const uint32_t self = id_.load();
@@ -120,6 +140,18 @@ private:
         }
     }
 
+    // Milestone 4: events use their own SUB socket. The WORLD socket above is
+    // conflated (keeps only the newest message), which would silently discard
+    // events, so they must not share it.
+    void receiveEvents(zmq::socket_t& eventSub) {
+        while (auto text = detail::tryRecvText(eventSub)) {
+            if (auto event = decodeWire(*text); event && event->type == msg::Event) {
+                std::lock_guard<std::mutex> lock(m_);
+                if (eventIn_.size() < 1024) eventIn_.push_back(std::move(*event));
+            }
+        }
+    }
+
     Reply request(zmq::context_t& context, const std::string& text, zmq::socket_t& sub) {
         if (!channel_) resetChannel(context);
         if (!detail::sendText(*channel_, text)) return Reply::NoAnswer;
@@ -169,6 +201,9 @@ private:
         sub.set(zmq::sockopt::conflate, 1);
         sub.set(zmq::sockopt::subscribe, msg::World);
         sub.connect(endpoint(config_.serverHost, config_.ports.publish));
+        zmq::socket_t eventSub = detail::makeSocket(context, zmq::socket_type::sub);
+        eventSub.set(zmq::sockopt::subscribe, msg::Event);
+        eventSub.connect(endpoint(config_.serverHost, config_.ports.publish));
 
         uint64_t seq = 0;
         bool resendState = false;  // last state was not delivered: send it again
@@ -190,8 +225,9 @@ private:
                 }
             }
 
-            // 2. Newest world snapshot.
+            // 2. Newest world snapshot, plus any events from the server.
             receiveWorld(sub);
+            receiveEvents(eventSub);
 
             // 3. Send state on the game-time interval, else heartbeat on real time.
             const int64_t gameNow = gameTime_->getTime();
@@ -232,6 +268,21 @@ private:
                 outgoing = std::string(msg::Heartbeat) + " " + std::to_string(id);
             }
 
+            // Milestone 4: send the oldest queued event when no state is due.
+            bool sendingEvent = false;
+            if (!outgoing) {
+                std::lock_guard<std::mutex> lock(m_);
+                // An event stamped with an id from before a rejoin would be
+                // answered UNKNOWN and force another rejoin, so drop it.
+                while (!eventOut_.empty() && eventOut_.front().fieldInt(0) != static_cast<int64_t>(id)) {
+                    eventOut_.pop_front();
+                }
+                if (!eventOut_.empty()) {
+                    outgoing = encodeWire(eventOut_.front(), config_.format);
+                    sendingEvent = true;
+                }
+            }
+
             if (outgoing) {
                 const bool isState = outgoing->rfind(msg::State, 0) == 0;
                 const bool scheduled = isState && due;  // only these count toward the Section 4 rate
@@ -241,6 +292,10 @@ private:
                 if (isState) resendState = reply != Reply::Ok;
 
                 if (reply == Reply::Ok) {
+                    if (sendingEvent) {
+                        std::lock_guard<std::mutex> lock(m_);
+                        if (!eventOut_.empty()) eventOut_.pop_front();
+                    }
                     lastReplyMs = realMs();
                     lastMessageMs = nowMs;
                     if (scheduled) recordSend();
@@ -283,6 +338,9 @@ private:
     std::mutex m_;
     std::optional<EntityState> localState_;
     std::vector<EntityState> world_;
+    std::deque<Message> eventOut_;   // Milestone 4
+    std::atomic<std::size_t> eventsDropped_{0};
+    std::deque<Message> eventIn_;    // Milestone 4
     int sendRate_ = 0;
 };
 

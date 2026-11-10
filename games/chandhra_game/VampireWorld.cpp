@@ -259,6 +259,76 @@ void VampireWorld::respawn(ObjectId spawnId) {
     s.graceSeconds = kSpawnGraceSeconds;
 }
 
+void VampireWorld::respawnAt(float x, float y) {
+    auto& t = scene_.get<Transform>(kLocalPlayer);
+    t.x = x;
+    t.y = y;
+    scene_.set(kLocalPlayer, Body{});
+    auto& s = scene_.get<Survivor>(kLocalPlayer);
+    s.hop = s.hopSpeed = 0.0f;
+    s.graceSeconds = kSpawnGraceSeconds;
+}
+
+bool VampireWorld::addBat(uint32_t id, float x, float y, float seed, uint32_t owner, SDL_Color color) {
+    if (id < kBatIdBase || id >= kBatIdBase + 256 || scene_.contains(id)) return false;
+    // A kill-cam replay restores an older snapshot (the bat is gone) and then
+    // replays the Spawn that summoned it, so the ID may have been used before.
+    if (scene_.wasUsed(id)) scene_.recreate(id); else scene_.create(id);
+    scene_.set(id, Transform{x, y, 72, 78});
+    scene_.set(id, Body{});
+    scene_.set(id, Renderable{color});
+    scene_.set(id, Bat{x, y, 0, owner});
+    scene_.set(id, SpriteVisual{SpriteSheet::Bat, seed});
+    scene_.set(id, NetworkIdentity{0});
+    return true;
+}
+
+bool VampireWorld::addGuide(uint32_t id, float x, float y, float seed, uint32_t owner) {
+    if (id < kBatIdBase || id >= kBatIdBase + 256 || scene_.contains(id)) return false;
+    if (scene_.wasUsed(id)) scene_.recreate(id); else scene_.create(id);   // see addBat
+    scene_.set(id, Transform{x, y, 64, 84});
+    scene_.set(id, Renderable{kGuideColor});
+    scene_.set(id, Guide{owner});
+    scene_.set(id, SpriteVisual{SpriteSheet::Guide, seed});
+    scene_.set(id, NetworkIdentity{0});
+    return true;
+}
+
+bool VampireWorld::removeBat(uint32_t id) {
+    if (!scene_.contains(id) || (!scene_.find<Bat>(id) && !scene_.find<Guide>(id))) return false;
+    scene_.remove(id);
+    scene_.flushRemovals();
+    return true;
+}
+
+ObjectId VampireWorld::ensureRemotePlayer(uint32_t networkId) {
+    for (auto id : scene_.view<RemotePlayer>())
+        if (scene_.get<RemotePlayer>(id).networkId == networkId) return id;
+    const ObjectId local = ++nextRemote_;  // never reuse an ID, even after a rejoin
+    scene_.create(local);
+    scene_.set(local, RemotePlayer{networkId});
+    scene_.set(local, NetworkIdentity{networkId});
+    scene_.set(local, Collider{false});
+    scene_.set(local, SpriteVisual{SpriteSheet::Survivor, static_cast<float>(networkId) * 0.37f});
+    scene_.set(local, Transform{});
+    scene_.set(local, Body{});
+    scene_.set(local, Renderable{playerColor(networkId)});
+    scene_.set(local, Survivor{});
+    return local;
+}
+
+std::vector<uint32_t> VampireWorld::remoteNetworkIds() const {
+    std::vector<uint32_t> ids;
+    for (auto id : scene_.view<RemotePlayer>()) ids.push_back(scene_.get<RemotePlayer>(id).networkId);
+    return ids;
+}
+
+void VampireWorld::removeRemotePlayer(uint32_t networkId) {
+    for (auto id : scene_.view<RemotePlayer>())
+        if (scene_.get<RemotePlayer>(id).networkId == networkId) scene_.remove(id);
+    scene_.flushRemovals();
+}
+
 // ---- side-scrolling ----
 
 void VampireWorld::updateScroll() {
@@ -314,6 +384,7 @@ void VampireWorld::updateBats(float dt, const std::vector<EntityState>& players)
         for (const EntityState& p : players) {
             const PlayerStatus status = decodeStatus(p.extra);
             if (status.paused || status.grace) continue;
+            if (calm_.count(p.id) != 0) continue;   // standing still: left to the night director
             const float px = p.x + p.width * 0.5f, py = p.y + p.height * 0.5f;
             const float d = std::hypot(px - cx, py - cy);
             if (d < best) { best = d; bat.target = p.id; goalX = px; goalY = py; }
@@ -358,6 +429,12 @@ std::vector<EntityState> VampireWorld::sharedStates() const {
         char seed[32];
         std::snprintf(seed, sizeof seed, "seed=%.2f", scene_.get<SpriteVisual>(id).seed);
         record(id, EntityKind::Object, seed);
+    }
+    for (auto id : scene_.view<Guide, Transform>()) {
+        char extra[48];
+        std::snprintf(extra, sizeof extra, "seed=%.2f guide=%u", scene_.get<SpriteVisual>(id).seed,
+                      scene_.get<Guide>(id).owner);
+        record(id, EntityKind::Object, extra);
     }
     return out;
 }
@@ -445,6 +522,7 @@ Event VampireWorld::step(float dt, const Controls& input, bool paused) {
     }
     moveAndBlock(t, body.velocityX * dt, body.velocityY * dt);
 
+    if (!judgesDeaths_) return Event::None;  // the server / GameRules decide deaths
     if (!s.airborne()) {
         if (const auto zone = deathZoneAt(t)) {
             ++s.deaths;
@@ -501,17 +579,7 @@ void VampireWorld::applySnapshot(const std::vector<EntityState>& states) {
         if (e.kind == EntityKind::Player) {
             if (e.id == networkId_ || e.id == 0) continue;  // our own echo
             present.insert(e.id);
-            ObjectId local = 0;
-            for (auto id : scene_.view<RemotePlayer>())
-                if (scene_.get<RemotePlayer>(id).networkId == e.id) local = id;
-            if (!local) {
-                local = ++nextRemote_;  // never reuse an ID, even after a rejoin
-                scene_.create(local);
-                scene_.set(local, RemotePlayer{e.id});
-                scene_.set(local, NetworkIdentity{e.id});
-                scene_.set(local, Collider{false});
-                scene_.set(local, SpriteVisual{SpriteSheet::Survivor, static_cast<float>(e.id) * 0.37f});
-            }
+            const ObjectId local = ensureRemotePlayer(e.id);
             const PlayerStatus st = decodeStatus(e.extra);
             Survivor sv;
             sv.facingX = st.facingX; sv.facingY = st.facingY; sv.hop = st.hop; sv.paused = st.paused;
@@ -526,9 +594,14 @@ void VampireWorld::applySnapshot(const std::vector<EntityState>& states) {
                 float seed = 0.0f;
                 if (const auto p = e.extra.find("seed="); p != std::string::npos)
                     seed = std::strtof(e.extra.c_str() + p + 5, nullptr);
-                scene_.create(e.id);
-                scene_.set(e.id, Bat{e.x, e.y, 0});
-                scene_.set(e.id, SpriteVisual{SpriteSheet::Bat, seed});
+                if (scene_.wasUsed(e.id)) scene_.recreate(e.id); else scene_.create(e.id);
+                if (const auto g = e.extra.find("guide="); g != std::string::npos) {
+                    scene_.set(e.id, Guide{static_cast<uint32_t>(std::strtoul(e.extra.c_str() + g + 6, nullptr, 10))});
+                    scene_.set(e.id, SpriteVisual{SpriteSheet::Guide, seed});
+                } else {
+                    scene_.set(e.id, Bat{e.x, e.y, 0});
+                    scene_.set(e.id, SpriteVisual{SpriteSheet::Bat, seed});
+                }
                 scene_.set(e.id, NetworkIdentity{0});
             }
             scene_.set(e.id, t);
@@ -542,6 +615,15 @@ void VampireWorld::applySnapshot(const std::vector<EntityState>& states) {
             scene_.set(e.id, t);  // a moving obstacle owned by the server
             scene_.set(e.id, Body{e.velocityX, e.velocityY, false});
         }
+    }
+    // A bat missing from the snapshot was removed by the server (a guide whose player moved).
+    {
+        std::set<uint32_t> shown;
+        for (const EntityState& e : states) shown.insert(e.id);
+        for (auto id : scene_.view<Bat>())
+            if (!shown.count(static_cast<uint32_t>(id))) scene_.remove(id);
+        for (auto id : scene_.view<Guide>())
+            if (!shown.count(static_cast<uint32_t>(id))) scene_.remove(id);
     }
     // Disconnects: a player missing from the snapshot left the game.
     for (auto id : scene_.view<RemotePlayer>())

@@ -25,6 +25,10 @@ add_library(game_engine
     engine/src/time/Sleep.cpp
     # Project 2, Section 3: multithreaded loop
     engine/src/thread/FrameScheduler.cpp
+    # Milestone 4: events
+    engine/src/event/EventManager.cpp engine/src/event/EventRegistry.cpp
+    engine/src/event/CoreEvents.cpp engine/src/event/SceneState.cpp
+    engine/src/event/ReplayController.cpp
 )
 target_include_directories(game_engine PUBLIC engine/include)
 target_link_libraries(game_engine PUBLIC SDL3::SDL3 Threads::Threads)
@@ -51,7 +55,7 @@ if(ENGINE_WITH_NETWORKING)
         engine/src/net/WireCodec.cpp
         engine/src/net/Message.cpp engine/src/net/Protocol.cpp
         engine/src/net/ClientSession.cpp engine/src/net/PeerSession.cpp
-        engine/src/net/GameServer.cpp
+        engine/src/net/GameServer.cpp engine/src/net/NetworkEventBridge.cpp
     )
     target_include_directories(game_engine_net PUBLIC engine/include ${CPPZMQ_INCLUDE_DIR})
     target_link_libraries(game_engine_net PUBLIC game_engine PkgConfig::ZMQ)
@@ -97,7 +101,7 @@ endif()
 # Vampire Survivors (multiplayer): game rules shared by client and server,
 # the SDL client, and the headless server. Needs the networking module.
 if(TARGET game_engine_net)
-    add_library(chandhra_world games/chandhra_game/VampireWorld.cpp)
+    add_library(chandhra_world games/chandhra_game/VampireWorld.cpp games/chandhra_game/VampireRules.cpp games/chandhra_game/VampireGame.cpp)
     target_include_directories(chandhra_world PUBLIC games/chandhra_game)
     target_link_libraries(chandhra_world PUBLIC game_engine_net)
 

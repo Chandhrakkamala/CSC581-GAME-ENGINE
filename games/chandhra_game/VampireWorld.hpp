@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -107,7 +108,7 @@ struct SpinningStick {
     bool hits(const Transform& survivor) const;  // bar overlaps the survivor's body
 };
 // Which sprite sheet draws this object; the client maps it to a texture.
-enum class SpriteSheet { Survivor, Bat };
+enum class SpriteSheet { Survivor, Bat, Guide };
 struct SpriteVisual { SpriteSheet sheet = SpriteSheet::Survivor; float seed = 0.0f; };
 // Survivor state that is not position or velocity.
 struct Survivor {
@@ -123,7 +124,14 @@ struct Survivor {
 struct LocalPlayer { ObjectId spawn = kStartSpawnBase; };
 struct RemotePlayer { uint32_t networkId = 0; };
 // A shared enemy. Simulated only by the authority (server, or offline client).
-struct Bat { float homeX = 0, homeY = 0; uint32_t target = 0; };
+// owner is only used by bats that chase one player; the level's bats (owner 0)
+// chase any player who is moving.
+struct Bat { float homeX = 0, homeY = 0; uint32_t target = 0; uint32_t owner = 0; };
+inline constexpr SDL_Color kBatColor{72, 22, 84, 255};
+inline constexpr SDL_Color kGuideColor{8, 8, 14, 255};
+// The night director's guide: a character who appears next to a player who has
+// stood still and asks them to move. It is harmless and has no collider.
+struct Guide { uint32_t owner = 0; };
 
 // ---------------------------------------------------------------- player status
 // Carried in EntityState::extra (the engine does not interpret it), e.g.
@@ -174,8 +182,32 @@ public:
     std::vector<engine::net::EntityState> sharedStates() const;
 
     // One frame of the local survivor. Returns what happened to it.
+    // With setJudgesDeaths(false) (Milestone 4) step() only MOVES the survivor:
+    // deaths are decided elsewhere (the server, or GameRules offline) and
+    // arrive as events, so step() never returns anything but Event::None.
     Event step(float dt, const Controls& input, bool paused);
+    void setJudgesDeaths(bool judges) { judgesDeaths_ = judges; }
+    bool judgesDeaths() const { return judgesDeaths_; }
     void respawn(ObjectId spawn = 0);
+    // Teleports the local survivor (a SpawnEvent told us where), clears the
+    // hop and starts the spawn protection.
+    void respawnAt(float x, float y);
+    void countDeath() { scene_.get<Survivor>(kLocalPlayer).deaths += 1; }
+
+    // Shared bats (authority only). `id` must be in the bat ID range.
+    // Returns false when the ID is out of range or taken.
+    bool addBat(uint32_t id, float x, float y, float seed, uint32_t owner = 0, SDL_Color color = kBatColor);
+    // A guide for `owner`, standing at (x, y).
+    bool addGuide(uint32_t id, float x, float y, float seed, uint32_t owner);
+    // Removes a bat or a guide. False if there is no such object.
+    bool removeBat(uint32_t id);
+    // Players the level's own bats leave alone (they are standing still).
+    void setCalmPlayers(std::set<uint32_t> players) { calm_ = std::move(players); }
+    std::size_t batCount() const { return scene_.view<Bat>().size(); }
+    // Local object for a remote player's network ID (created on first use).
+    ObjectId ensureRemotePlayer(uint32_t networkId);
+    std::vector<uint32_t> remoteNetworkIds() const;
+    void removeRemotePlayer(uint32_t networkId);
 
     // Copies a network snapshot into the scene: movers and bats by ID, remote
     // players onto local objects; players missing from it are removed.
@@ -201,8 +233,10 @@ private:
     void advanceMovers(int64_t timeUs);
 
     Scene scene_;
+    bool judgesDeaths_ = true;
     bool authority_ = false;
     uint32_t networkId_ = 0;
+    std::set<uint32_t> calm_;
     ObjectId nextRemote_ = kRemoteBase;
 };
 

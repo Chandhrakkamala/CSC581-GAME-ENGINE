@@ -66,6 +66,15 @@ public:
     // Everything else: other players and shared objects such as platforms.
     virtual std::vector<EntityState> remoteEntities() = 0;
 
+    // Milestone 4: reliable-ish event delivery (NetworkEventBridge).
+    // sendEvent queues an EVENT message for the server; drainEvents returns
+    // the EVENT messages received since the last call. Both are thread-safe.
+    // Sessions that cannot carry events (peer-to-peer) ignore them.
+    virtual void sendEvent(const Message&) {}
+    virtual std::vector<Message> drainEvents() { return {}; }
+    // Events thrown away because the outgoing queue was full (never silent).
+    virtual std::size_t droppedEvents() const { return 0; }
+
     // One line for a HUD or console, e.g. "client #2 | 62 msg/s".
     virtual std::string statusText() = 0;
 };

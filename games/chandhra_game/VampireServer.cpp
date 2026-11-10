@@ -12,7 +12,12 @@
 //   - the spinning stick and the bats run in this game's own
 //     VampireWorld scene through the simulation hook, on the SERVER timeline,
 //     so they are in the same place for every client.
+// Milestone 4: the server is also the RULES AUTHORITY. VampireAuthority reads
+// each player's reported state, raises Collision -> Death -> Spawn events
+// (and the night director's bat Spawns), and the engine's event bridge
+// broadcasts them. Clients send only Input events.
 // Press Ctrl+C to stop.
+#include "VampireGame.hpp"
 #include "VampireWorld.hpp"
 #include "engine/net/GameServer.hpp"
 
@@ -52,12 +57,17 @@ int main(int argc, char** argv) {
 
     try {
         engine::net::GameServer server(config);
+        vampire::RulesConfig rules;
+        if (config.verbose) rules.log = [](const std::string& line) { std::cout << line << std::endl; };
+        vampire::VampireAuthority authority(world, [&server](const engine::net::Message& m) { server.publishEvent(m); }, rules);
+        server.setEventHandler([&authority](uint32_t clientId, const engine::net::Message& m) {
+            authority.receive(clientId, m);   // network thread: only queues
+        });
         // Every tick: `players` holds every connected player's latest state
         // (both modes), so the bats can chase the nearest eligible survivor.
-        server.setSimulation([&world](float dt, int64_t serverTimeUs,
-                                      const std::vector<engine::net::EntityState>& players) {
-            world.simulateShared(dt, serverTimeUs, players);
-            return world.sharedStates();  // spinning stick + bats
+        server.setSimulation([&authority](float dt, int64_t serverTimeUs,
+                                          const std::vector<engine::net::EntityState>& players) {
+            return authority.tick(dt, serverTimeUs, players);  // events, rules, then stick + bats
         });
 
         g_server = &server;
@@ -65,7 +75,8 @@ int main(int argc, char** argv) {
         std::signal(SIGTERM, onSignal);
         std::cout << "Vampire Survivors server ("
                   << (config.mode == engine::net::ServerMode::PeerToPeer ? "hybrid peer-to-peer" : "client-server")
-                  << ", " << engine::net::formatName(config.format) << "). Ctrl+C to stop.\n";
+                  << ", " << engine::net::formatName(config.format) << "). Server judges deaths; night director on"
+                  << " (a still player gets a guide who asks them to move after 3 s). Ctrl+C to stop.\n";
         server.run();
         g_server = nullptr;
     } catch (const std::exception& error) {

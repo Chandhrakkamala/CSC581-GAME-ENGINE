@@ -133,6 +133,51 @@ inline void drawSpriteObject(SDL_Renderer* renderer, const engine::object::Scene
         return;
     }
 
+    if (visual.sheet == SpriteSheet::Guide) {
+        // The night director's guide: a shadow of the player themselves, drawn with
+        // the survivor sprite in black. It floats next to the player and asks them
+        // to move with a speech bubble.
+        const float bob = 7.0f * static_cast<float>(std::sin(seconds * 3.0));
+        const SDL_FRect box{view.x, view.y + bob, view.w, view.h};
+        drawWorldRect(renderer, SDL_FRect{view.x + 8, view.y + view.h - 4, view.w - 16, 6}, SDL_Color{0, 0, 0, 60},
+                      windowWidth, windowHeight);                                   // shadow on the ground
+        const float pulse = 0.5f + 0.5f * static_cast<float>(std::sin(seconds * 4.0));
+        const float glow = 6.0f + 6.0f * pulse;
+        drawWorldRect(renderer, SDL_FRect{box.x - glow, box.y - glow, box.w + 2 * glow, box.h + 2 * glow},
+                      SDL_Color{120, 60, 200, static_cast<Uint8>(22 + 24 * pulse)}, windowWidth, windowHeight);
+        // Face the local player (the guide stands to their right unless there is no room).
+        const bool faceLeft = [&] {
+            const auto* me = scene.find<engine::object::Transform>(kLocalPlayer);
+            const auto* self = scene.find<engine::object::Transform>(id);
+            return me && self && self->x > me->x;
+        }();
+        if (survivorSheet.texture) {
+            SDL_SetTextureAlphaMod(survivorSheet.texture, 235);
+            survivorSheet.draw(renderer, box, static_cast<int>(seconds * kNyxFramesPerSecond), faceLeft,
+                               SDL_Color{8, 8, 14, 255}, windowWidth, windowHeight);   // black
+            SDL_SetTextureAlphaMod(survivorSheet.texture, 255);
+        } else {
+            drawWorldRect(renderer, box, SDL_Color{8, 8, 14, 235}, windowWidth, windowHeight);
+        }
+        // Speech bubble above the head.
+        const SDL_FRect bubble{view.x + view.w * 0.5f - 70.0f, box.y - 58.0f, 140.0f, 40.0f};
+        drawWorldRect(renderer, SDL_FRect{bubble.x - 3, bubble.y - 3, bubble.w + 6, bubble.h + 6}, SDL_Color{40, 30, 20, 230},
+                      windowWidth, windowHeight);
+        drawWorldRect(renderer, bubble, SDL_Color{255, 250, 235, 245}, windowWidth, windowHeight);
+        drawWorldRect(renderer, SDL_FRect{bubble.x + bubble.w * 0.5f - 6, bubble.y + bubble.h, 12, 8},
+                      SDL_Color{255, 250, 235, 245}, windowWidth, windowHeight);   // the tail
+        const SDL_FRect screen = engine::Scaling::toScreenRect(bubble, windowWidth, windowHeight);
+        const float scale = screen.h / 18.0f;   // the debug font is 8 px tall
+        const char* text = "MOVE!";
+        const float textW = 8.0f * 5.0f * scale;
+        SDL_SetRenderScale(renderer, scale, scale);
+        SDL_SetRenderDrawColor(renderer, 120, 30, 30, 255);
+        SDL_RenderDebugText(renderer, (screen.x + (screen.w - textW) * 0.5f) / scale,
+                            (screen.y + (screen.h - 8.0f * scale) * 0.5f) / scale, text);
+        SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+        return;
+    }
+
     const auto& s = scene.get<Survivor>(id);
     // Top-down view: show the hop as a modest lift so the sprite stays near its shadow.
     const float lift = s.hop * 0.35f;

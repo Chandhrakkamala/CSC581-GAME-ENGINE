@@ -1,3 +1,11 @@
+add_executable(event_manager_tests EventManagerTests.cpp)
+target_link_libraries(event_manager_tests PRIVATE game_engine)
+add_test(NAME event_manager_tests COMMAND event_manager_tests)
+if(WIN32)
+    set_tests_properties(event_manager_tests PROPERTIES
+        ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+endif()
+
 add_executable(milestone1_engine_intent_tests
     EngineIntentTests.cpp
 )
@@ -88,9 +96,35 @@ if(TARGET chandhra_world)
     add_executable(vampire_world_tests VampireWorldTests.cpp)
     target_link_libraries(vampire_world_tests PRIVATE chandhra_world)
     add_test(NAME vampire_world_tests COMMAND vampire_world_tests)
+    add_executable(vampire_event_tests VampireEventTests.cpp)
+    target_link_libraries(vampire_event_tests PRIVATE chandhra_world)
+    add_test(NAME vampire_event_tests COMMAND vampire_event_tests)
+    if(WIN32)
+        set_tests_properties(vampire_event_tests PROPERTIES
+            ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}"
+        )
+    endif()
     if(WIN32)
         set_tests_properties(vampire_world_tests PROPERTIES
             ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}"
         )
+    endif()
+endif()
+
+# Milestone 4: event registry, bridge rules, replay (no sockets needed at run time).
+if(TARGET game_engine_net)
+    add_executable(event_system_tests EventSystemTests.cpp)
+    target_link_libraries(event_system_tests PRIVATE game_engine_net)
+    add_test(NAME event_system_tests COMMAND event_system_tests)
+    # Real server and two real clients over localhost TCP.
+    add_executable(event_network_tests EventNetworkTests.cpp)
+    target_link_libraries(event_network_tests PRIVATE game_engine_net)
+    add_test(NAME event_network_tests COMMAND event_network_tests)
+    set_tests_properties(event_network_tests PROPERTIES TIMEOUT 120)
+    if(WIN32)
+        set_tests_properties(event_network_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+    endif()
+    if(WIN32)
+        set_tests_properties(event_system_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
     endif()
 endif()
