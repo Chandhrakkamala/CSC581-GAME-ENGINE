@@ -13,7 +13,11 @@ void registerCoreEvents(EventTypeRegistry& r) {
             w.put("player", e.playerId).put("action", e.action).put("value", e.value);
         },
         [](const FieldReader& f) {
-            return InputEvent{static_cast<std::uint32_t>(f.u64("player")), f.str("action"),
+            const auto player = f.u64("player");
+            if (player > UINT32_MAX) {
+                throw std::invalid_argument("Input player id overflow");
+            }
+            return InputEvent{static_cast<std::uint32_t>(player), f.str("action"),
                               f.f32Or("value", 1.0f)};
         });
     // An Input event may only speak for the player who sent it.

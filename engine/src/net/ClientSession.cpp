@@ -207,6 +207,7 @@ private:
 
         uint64_t seq = 0;
         bool resendState = false;  // last state was not delivered: send it again
+        bool lastRequestWasState = false;
         int64_t lastReplyMs = 0;   // last time the server answered us
         int64_t lastSendGameUs = 0;
         int64_t lastMessageMs = 0;
@@ -241,6 +242,7 @@ private:
             // is frozen (paused) nothing is sent on the schedule, and the server
             // must still learn that we paused.
             const bool heartbeatDue = nowMs - lastMessageMs >= config_.heartbeatIntervalMs;
+            const auto scheduleBefore = lastSendGameUs;
             if (due || resendState || urgent || heartbeatDue) {
                 std::optional<EntityState> state;
                 {
@@ -268,9 +270,9 @@ private:
                 outgoing = std::string(msg::Heartbeat) + " " + std::to_string(id);
             }
 
-            // Milestone 4: send the oldest queued event when no state is due.
+            // Alternate with state traffic so a slow connection cannot starve events.
             bool sendingEvent = false;
-            if (!outgoing) {
+            if (!outgoing || lastRequestWasState) {
                 std::lock_guard<std::mutex> lock(m_);
                 // An event stamped with an id from before a rejoin would be
                 // answered UNKNOWN and force another rejoin, so drop it.
@@ -278,6 +280,12 @@ private:
                     eventOut_.pop_front();
                 }
                 if (!eventOut_.empty()) {
+                    // A deferred state did not consume its send interval or
+                    // urgent flag. It remains eligible on the next iteration.
+                    if (outgoing && outgoing->rfind(msg::State, 0) == 0) {
+                        lastSendGameUs = scheduleBefore;
+                        if (urgent) sendNow_ = true;
+                    }
                     outgoing = encodeWire(eventOut_.front(), config_.format);
                     sendingEvent = true;
                 }
@@ -287,6 +295,7 @@ private:
                 const bool isState = outgoing->rfind(msg::State, 0) == 0;
                 const bool scheduled = isState && due;  // only these count toward the Section 4 rate
                 const Reply reply = request(context, *outgoing,sub);
+                lastRequestWasState = isState;
                 // A paused client sends its state only once, so a lost state
                 // message must be retried or the client would stay invisible.
                 if (isState) resendState = reply != Reply::Ok;
