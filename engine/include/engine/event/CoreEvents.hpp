@@ -77,6 +77,12 @@ public:
     // Raises an InputEvent only when `value` differs from the last one seen.
     // Returns true if an event was raised.
     bool set(EventManager& events, const std::string& action, float value);
+    // Milestone 5: raises an InputEvent every time, for one-shot actions
+    // (chords, sequences, taps) that set() would swallow as "unchanged".
+    // Does not touch the values set() remembers.
+    void trigger(EventManager& events, const std::string& action, float value = 1.0f);
+    std::uint32_t playerId() const noexcept { return playerId_; }
+    void setPlayerId(std::uint32_t id) noexcept { playerId_ = id; }
     // Forget what was last seen, so the next set() raises again. Call after a
     // period in which input was suppressed (e.g. a replay played).
     void reset() { last_.clear(); }

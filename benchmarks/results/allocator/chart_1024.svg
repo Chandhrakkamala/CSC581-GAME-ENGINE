@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">
+<rect width="640" height="380" fill="white"/>
+<text x="320.0" y="24" text-anchor="middle" font-size="15" font-weight="600">Allocator cost (20000 frames, capacity 1024)</text>
+<line x1="70" y1="310.0" x2="620" y2="310.0" stroke="#e5e5e5"/>
+<text x="62" y="314.0" text-anchor="end" fill="#555">0</text>
+<line x1="70" y1="258.0" x2="620" y2="258.0" stroke="#e5e5e5"/>
+<text x="62" y="262.0" text-anchor="end" fill="#555">18</text>
+<line x1="70" y1="206.0" x2="620" y2="206.0" stroke="#e5e5e5"/>
+<text x="62" y="210.0" text-anchor="end" fill="#555">35</text>
+<line x1="70" y1="154.0" x2="620" y2="154.0" stroke="#e5e5e5"/>
+<text x="62" y="158.0" text-anchor="end" fill="#555">53</text>
+<line x1="70" y1="102.0" x2="620" y2="102.0" stroke="#e5e5e5"/>
+<text x="62" y="106.0" text-anchor="end" fill="#555">71</text>
+<line x1="70" y1="50.0" x2="620" y2="50.0" stroke="#e5e5e5"/>
+<text x="62" y="54.0" text-anchor="end" fill="#555">89</text>
+<text x="18" y="180.0" transform="rotate(-90 18 180.0)" text-anchor="middle" fill="#333">milliseconds (total)</text>
+<rect x="115.8" y="90.5" width="55.0" height="219.5" fill="#a04726"/>
+<line x1="143.3" y1="83.9" x2="143.3" y2="97.1" stroke="#222"/>
+<text x="143.3" y="78.9" text-anchor="middle" fill="#222">74.8</text>
+<rect x="176.9" y="261.2" width="55.0" height="48.8" fill="#245a81"/>
+<line x1="204.4" y1="257.9" x2="204.4" y2="264.5" stroke="#222"/>
+<text x="204.4" y="252.9" text-anchor="middle" fill="#222">16.6</text>
+<rect x="238.1" y="272.0" width="55.0" height="38.0" fill="#3c8d5a"/>
+<line x1="265.6" y1="269.1" x2="265.6" y2="274.9" stroke="#222"/>
+<text x="265.6" y="264.1" text-anchor="middle" fill="#222">12.9</text>
+<text x="207.5" y="330" text-anchor="middle" fill="#333">create + destroy</text>
+<rect x="390.8" y="272.8" width="55.0" height="37.2" fill="#a04726"/>
+<line x1="418.3" y1="271.7" x2="418.3" y2="274.0" stroke="#222"/>
+<text x="418.3" y="266.7" text-anchor="middle" fill="#222">12.7</text>
+<rect x="451.9" y="238.9" width="55.0" height="71.1" fill="#245a81"/>
+<line x1="479.4" y1="235.4" x2="479.4" y2="242.4" stroke="#222"/>
+<text x="479.4" y="230.4" text-anchor="middle" fill="#222">24.2</text>
+<rect x="513.1" y="243.2" width="55.0" height="66.8" fill="#3c8d5a"/>
+<line x1="540.6" y1="237.7" x2="540.6" y2="248.7" stroke="#222"/>
+<text x="540.6" y="232.7" text-anchor="middle" fill="#222">22.7</text>
+<text x="482.5" y="330" text-anchor="middle" fill="#333">iterate (update loop)</text>
+<line x1="70" y1="310" x2="620" y2="310" stroke="#333"/>
+<rect x="70" y="354" width="12" height="12" fill="#a04726"/>
+<text x="88" y="364" fill="#333">Heap (new/delete)</text>
+<rect x="240" y="354" width="12" height="12" fill="#245a81"/>
+<text x="258" y="364" fill="#333">Fixed pool</text>
+<rect x="410" y="354" width="12" height="12" fill="#3c8d5a"/>
+<text x="428" y="364" fill="#333">Chunked pool</text>
+</svg>

@@ -218,3 +218,58 @@ Project 2 used the following course-provided materials:
 The Relic Run multiplayer integration, its run instructions, and the mid-tic
 timeline correction were developed with OpenAI Codex assistance. Review and
 test generated changes before submission, and retain required attribution.
+
+## Milestone 5 engine additions
+
+Design and rationale: `docs/MILESTONE5_ENGINE_DESIGN.md`.
+
+**Memory** (`engine/include/engine/memory/`)
+
+```cpp
+#include "engine/memory/ObjectAllocator.hpp"
+using Bullets = engine::memory::ObjectAllocator<Bullet>;
+using engine::memory::PoolOptions;
+
+Bullets bullets(Bullets::Mode::Pool, 256);                          // type + count, reserved now (fixed)
+Bullets sparks(Bullets::Mode::Pool, 128, PoolOptions::chunked(2048, true)); // grows to 2048, frees empty chunks
+Bullets plain(Bullets::Mode::Heap);                                 // new/delete, same API
+
+Bullet* b = bullets.create(x, y, vx, vy);   // nullptr if a fixed pool is full
+bullets.forEach([&](Bullet& b) { b.update(dt); if (b.dead) bullets.destroy(&b); });
+```
+
+- `PoolAllocator<T>`: per-type pool, aligned chunks, per-chunk free lists, optional chunked growth with a
+  maximum and empty-chunk reclamation, generation-checked `PoolHandle`s.
+- `ObjectAllocator<T>`: wrapper choosing pool or heap; `Overflow::FallbackToHeap` for a full fixed pool.
+- `StackAllocator`: `alloc / getMarker / freeToMarker / clear` for per-frame or per-level scratch memory.
+- `Alignment.hpp`: `alignUp`, `allocateAligned`, `freeAligned`.
+
+**Input chords and sequences** (`engine/include/engine/input/InputPatterns.hpp`)
+
+```cpp
+engine::input::InputPatternSystem patterns;
+patterns.bindTap(SDL_SCANCODE_SPACE, "fire");
+patterns.bindChord({{SDL_SCANCODE_A, SDL_SCANCODE_D}, "dash", 150'000, engine::input::ChordPolicy::Defer});
+patterns.bindSequence({{SDL_SCANCODE_D, SDL_SCANCODE_D}, "dash_right", 250'000});
+// every frame, on the main thread, after Input::update():
+patterns.update(inputEvents, events, app.gameTimeline().getTime(), app.timeScale());
+// -> inputEvents.trigger(action) -> event::InputEvent{playerId, action, 1}
+```
+
+`engine::Input` also exposes `edges()` (this frame's key presses/releases in arrival order, with SDL
+timestamps); `InputEventSystem` gained `trigger()` for one-shot actions. Existing calls are unchanged.
+
+Tests: `memory_tests`, `input_pattern_tests`. Benchmark: `./build/allocator_benchmark [frames] [capacity] [trials]`
+(CSV: heap vs fixed pool vs chunked pool).
+
+**Writeup helpers** (Python standard library only)
+
+```bash
+# Allocator benchmark: runs build-release/allocator_benchmark, averages trials,
+# writes benchmarks/results/allocator/{summary.md, summary.csv, raw.csv, chart_<capacity>.svg}
+python benchmarks/run_allocator_benchmark.py --trials 5 --capacity 1024 4096
+
+# Code reuse between games (line diff, with and without the shared engine)
+python tools/compare_code.py first=games/chandhra_game second=games/<second_game> third=games/<third_game> \
+       --out docs/code_reuse.md
+```
