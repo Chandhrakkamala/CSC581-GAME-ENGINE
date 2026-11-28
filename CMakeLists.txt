@@ -113,7 +113,7 @@ target_link_libraries(bubble_burst PRIVATE bubble_rules)
 add_library(snake_rules games/raghav_snake/SnakeBoard.cpp)
 target_include_directories(snake_rules PUBLIC games/raghav_snake)
 target_link_libraries(snake_rules PUBLIC game_engine)
-add_executable(snake games/raghav_snake/main.cpp)
+add_executable(snake games/raghav_snake/main.cpp games/raghav_snake/SnakeGame.cpp)
 target_link_libraries(snake PRIVATE snake_rules)
 
 # Vampire Survivors (multiplayer): game rules shared by client and server,
