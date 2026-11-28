@@ -1,5 +1,7 @@
 #include "BubbleBoard.hpp"
 
+#include "../arcade_kit/Scratch.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -37,27 +39,10 @@ Color colorFromCode(char c) {
     }
 }
 
-// Rolls a StackAllocator back to where it was when the scope began.
-class ScratchScope {
-public:
-    explicit ScratchScope(engine::memory::StackAllocator& stack) : stack_(stack), marker_(stack.getMarker()) {}
-    ~ScratchScope() { stack_.freeToMarker(marker_); }
-    ScratchScope(const ScratchScope&) = delete;
-    ScratchScope& operator=(const ScratchScope&) = delete;
-private:
-    engine::memory::StackAllocator& stack_;
-    engine::memory::StackAllocator::Marker marker_;
-};
-
-template<class T>
-T* scratchArray(engine::memory::StackAllocator& stack, std::size_t count) {
-    T* out = stack.makeArray<T>(count);
-    if (!out) throw std::length_error("Bubble scratch memory is too small for this grid");
-    std::fill(out, out + count, T{});
-    return out;
-}
-
 } // namespace
+
+using arcade::ScratchScope;
+using arcade::scratchArray;
 
 char colorCode(Color color) {
     switch (color) {

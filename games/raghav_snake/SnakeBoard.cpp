@@ -1,5 +1,7 @@
 #include "SnakeBoard.hpp"
 
+#include "../arcade_kit/Scratch.hpp"
+
 #include <algorithm>
 #include <stdexcept>
 #include <string>
@@ -35,6 +37,7 @@ SnakeBoard::SnakeBoard(SnakeConfig config, engine::time::Timeline* timeline)
       // The longest possible snake fills the grid, so that is the pool size.
       pool_(engine::memory::ObjectAllocator<Segment>::Mode::Pool,
             static_cast<std::size_t>(config.width * config.height)),
+      scratch_(config.scratchBytes),
       rng_(config.seed) {
     if (config_.width < 6 || config_.height < 4 || config_.startLength < 2 ||
         config_.startLength > config_.width / 2) {
@@ -67,13 +70,15 @@ void SnakeBoard::reset() {
     clearBody();
     events_.discardIf([](const auto&, const auto&) { return true; });
     body_.assign(static_cast<std::size_t>(config_.width * config_.height), 0);
-    turns_.clear();
+    turnCount_ = 0;
     heading_ = Dir::Right;
     status_ = Status::Playing;
     length_ = config_.startLength;
     grow_ = score_ = 0;
     sinceMove_ = 0;
     dashLeft_ = 0;
+    dashCooldown_ = 0;
+    dashes_ = 0;
     rng_.seed(config_.seed);
     const int y = config_.height / 2, headX = config_.width / 2;
     for (int x = headX - config_.startLength + 1; x <= headX; ++x) {
@@ -96,31 +101,49 @@ void SnakeBoard::placeFood(int x, int y) {
     foodY_ = y;
 }
 
+float SnakeBoard::interval() const {
+    return std::max(config_.fastestSecondsPerMove, config_.secondsPerMove - 0.004f * static_cast<float>(score_));
+}
+
+float SnakeBoard::moveProgress() const {
+    return std::clamp(sinceMove_ / interval(), 0.0f, 1.0f);
+}
+
 void SnakeBoard::spawnFood() {
-    std::vector<int> free;
-    for (int i = 0; i < config_.width * config_.height; ++i) if (!body_[static_cast<std::size_t>(i)]) free.push_back(i);
-    if (free.empty()) {
+    // The free-cell list lives only for this call: borrow it from the stack
+    // allocator instead of building a heap vector on every food.
+    arcade::ScratchScope scope(scratch_);
+    const auto cells = static_cast<std::size_t>(config_.width * config_.height);
+    int* free = arcade::scratchArray<int>(scratch_, cells);
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < cells; ++i) if (!body_[i]) free[count++] = static_cast<int>(i);
+    if (count == 0) {
         status_ = Status::Won;
         return;
     }
-    const int cell = free[std::uniform_int_distribution<std::size_t>(0, free.size() - 1)(rng_)];
+    const int cell = free[std::uniform_int_distribution<std::size_t>(0, count - 1)(rng_)];
     events_.raise(SpawnEvent{foodId_ + 1, "food", static_cast<float>(cell % config_.width),
                              static_cast<float>(cell / config_.width)});
 }
 
 void SnakeBoard::onInput(const InputEvent& e) {
     if (status_ != Status::Playing) return;
-    const Dir facing = turns_.empty() ? heading_ : turns_.back();
+    const Dir facing = turnCount_ ? turns_[turnCount_ - 1] : heading_;
     Dir d;
     if (e.action.rfind("dash_", 0) == 0) {
         // Section 2 sequence: a double tap of the direction already held
         // launches the snake forward instead of being two ignored turns.
-        if (parseDir(e.action.substr(5), d) && d == facing) dashLeft_ = config_.dashCells;
+        // A cooldown keeps it a tactical move rather than a speed hack.
+        if (parseDir(e.action.substr(5), d) && d == facing && dashCooldown_ <= 0) {
+            dashLeft_ = config_.dashCells;
+            dashCooldown_ = config_.dashCooldownSeconds;
+            ++dashes_;
+        }
         return;
     }
     if (!parseDir(e.action, d)) return;
-    if (d == facing || opposite(d, facing) || turns_.size() >= 2) return;
-    turns_.push_back(d);
+    if (d == facing || opposite(d, facing) || turnCount_ >= 2) return;
+    turns_[turnCount_++] = d;
 }
 
 void SnakeBoard::step(float dt) {
@@ -133,19 +156,20 @@ void SnakeBoard::step(float dt) {
         move();
         events_.dispatchDue();
     }
-    const float interval = std::max(config_.fastestSecondsPerMove, config_.secondsPerMove - 0.004f * score_);
+    dashCooldown_ = std::max(0.0f, dashCooldown_ - dt);
     sinceMove_ += dt;
-    while (sinceMove_ >= interval && status_ == Status::Playing) {
-        sinceMove_ -= interval;
+    while (sinceMove_ >= interval() && status_ == Status::Playing) {
+        sinceMove_ -= interval();
         move();
         events_.dispatchDue();
     }
 }
 
 void SnakeBoard::move() {
-    if (!turns_.empty()) {
-        heading_ = turns_.front();
-        turns_.pop_front();
+    if (turnCount_) {
+        heading_ = turns_[0];
+        turns_[0] = turns_[1];
+        --turnCount_;
     }
     int nx = head_->x, ny = head_->y;
     switch (heading_) {

@@ -136,6 +136,37 @@ void doubleTapBackwardsDoesNothing() {
     require(b.headY() == b.config().height / 2 + 3, "a double tap to the side turns and dashes that way");
 }
 
+void dashHasACooldown() {
+    SnakeConfig c = cfg();
+    c.width = 60;  // room to keep moving while the cooldown runs out
+    SnakeBoard b(c);
+    b.placeFood(0, 0);
+    int x = b.headX();
+    turn(b, "dash_right");
+    b.step(0.0f);
+    require(b.headX() == x + 3 && !b.dashReady(), "the first dash jumps and starts the cooldown");
+    x = b.headX();
+    turn(b, "dash_right");
+    b.step(0.0f);
+    require(b.headX() == x, "a second dash during the cooldown is ignored");
+    b.step(c.dashCooldownSeconds);  // 15 ordinary moves at 0.1 s each
+    require(b.dashReady(), "the cooldown ends after dashCooldownSeconds");
+    x = b.headX();
+    turn(b, "dash_right");
+    b.step(0.0f);
+    require(b.headX() == x + 3, "after the cooldown a dash works again");
+}
+
+void foodPlacementBorrowsScratchAndGivesItBack() {
+    SnakeBoard b(cfg());
+    b.placeFood(b.headX() + 1, b.headY());
+    moves(b, 1);  // eat: a new food is placed
+    const auto m = b.scratchMemory();
+    require(m.peak > 0, "placing food used the stack allocator");
+    require(m.live == 0, "the scratch list was released when placement finished");
+    require(!b.occupied(b.foodX(), b.foodY()), "the new food is on a free cell");
+}
+
 void dashStopsAtAWall() {
     SnakeBoard b(cfg());
     b.placeFood(0, 0);
@@ -169,6 +200,8 @@ int main() {
         {"followingYourOwnTailIsLegal", followingYourOwnTailIsLegal},
         {"doubleTapDashesThreeCells", doubleTapDashesThreeCells},
         {"doubleTapBackwardsDoesNothing", doubleTapBackwardsDoesNothing},
+        {"dashHasACooldown", dashHasACooldown},
+        {"foodPlacementBorrowsScratchAndGivesItBack", foodPlacementBorrowsScratchAndGivesItBack},
         {"dashStopsAtAWall", dashStopsAtAWall},
         {"bodyChurnsThroughThePoolWithoutTheHeap", bodyChurnsThroughThePoolWithoutTheHeap},
     };
