@@ -103,6 +103,14 @@ if(TARGET game_engine_net)
     target_link_libraries(raghav_server PRIVATE relic_run_network)
 endif()
 
+# Milestone 5 (Raghav): Bubble Burst (Section 3) and a Snake prototype (Section 4).
+# Rules live in libraries with no window code, so tests drive them directly.
+add_library(bubble_rules games/raghav_bubble/BubbleBoard.cpp)
+target_include_directories(bubble_rules PUBLIC games/raghav_bubble)
+target_link_libraries(bubble_rules PUBLIC game_engine)
+add_executable(bubble_burst games/raghav_bubble/main.cpp games/raghav_bubble/BubbleGame.cpp)
+target_link_libraries(bubble_burst PRIVATE bubble_rules)
+
 # Vampire Survivors (multiplayer): game rules shared by client and server,
 # the SDL client, and the headless server. Needs the networking module.
 if(TARGET game_engine_net AND ENGINE_BUILD_CHANDHRA_GAME)
@@ -136,7 +144,7 @@ if(BUILD_TESTING)
 endif()
 
 if(WIN32 AND MINGW)
-    foreach(app raghav_game raghav_multiplayer raghav_server)
+    foreach(app raghav_game raghav_multiplayer raghav_server bubble_burst)
         if(TARGET ${app})
             add_custom_command(TARGET ${app} POST_BUILD
                 COMMAND ${CMAKE_COMMAND}

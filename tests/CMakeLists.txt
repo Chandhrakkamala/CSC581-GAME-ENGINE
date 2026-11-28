@@ -159,3 +159,11 @@ foreach(test memory_tests input_pattern_tests)
         set_tests_properties(${test} PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
     endif()
 endforeach()
+
+# Milestone 5 (Raghav): game rules tests.
+add_executable(bubble_burst_tests BubbleBurstTests.cpp)
+target_link_libraries(bubble_burst_tests PRIVATE bubble_rules)
+add_test(NAME bubble_burst_tests COMMAND bubble_burst_tests)
+if(WIN32)
+    set_tests_properties(bubble_burst_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+endif()
