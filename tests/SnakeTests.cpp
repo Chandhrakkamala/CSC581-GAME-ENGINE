@@ -142,7 +142,7 @@ void dashStopsAtAWall() {
     moves(b, 4);  // head at column 10 of 0..11
     turn(b, "dash_right");
     b.step(0.0f);
-    require(b.status() == Status::Lost && b.headX() == 11, "the dash moves two cells, then the wall ends it");
+    require(b.status() == Status::Lost && b.headX() == 11, "the dash moves one cell to the last column, then the wall ends it");
 }
 
 void bodyChurnsThroughThePoolWithoutTheHeap() {

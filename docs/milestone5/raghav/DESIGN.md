@@ -39,7 +39,7 @@ The SDL client only turns keys into InputEvents (through Chandra's
 | Bubbles stuck in the grid | `Board` | Fixed `std::vector<Cell>` sized rows x cols at construction | The grid never grows; a flat array needs no allocator at all |
 | Shot in flight | `Board` | `std::optional<Shot>` | At most one at a time |
 | Popping and falling bubbles | `Board` | `ObjectAllocator<FallingBubble>`, fixed pool, capacity = grid cells | Created and destroyed in bursts on every match: the churn a pool is for |
-| Sparks | `Board` | `ObjectAllocator<Spark>`, fixed pool of 256, `ReturnNull` | Pure decoration: a full pool skips the effect, never fails the game |
+| Sparks | `Board` | `ObjectAllocator<Spark>`, fixed pool of 192 (`BoardConfig::sparkCapacity`), `ReturnNull` | Pure decoration: a full pool skips the effect, never fails the game |
 | Flood-fill work lists | `Board` | `StackAllocator` scratch, rolled back after each shot | Built and thrown away inside one event handler |
 | Score, bomb charge, aim, current/next bubble, ceiling drop | `Board` | plain members | One owner, one thread |
 
@@ -60,7 +60,7 @@ row parity, and therefore every neighbor rule, never changes.
 ## Special bubbles (the twist)
 
 - **Bomb**: fired by the Left+Right chord when the bomb meter is full (3 matches).
-  Clears every bubble within two bubble widths, stones included.
+  Clears every bubble whose center is within 4.3 radii (just over two bubble widths), stones included.
 - **Rainbow**: sometimes loaded as the next bubble. Takes the color of the
   bubble it hits, then matches normally.
 - **Stone**: part of the level. Never matches; only falls when cut loose or bombed.
@@ -74,13 +74,13 @@ row parity, and therefore every neighbor rule, never changes.
 | Grid storage | `Scene` components per bubble | Rejected: flood fill needs neighbor lookup by (row, col), which a map by ObjectId cannot give cheaply |
 | | Flat array of cells | **Chosen** |
 | Chord policy | `Defer` | Rejected: Left/Right have no tap action to cancel, and aim must not lag |
-| | `Overlay` | **Chosen**: holding both keys also cancels rotation naturally (left + right = 0) |
+| | `Overlay` | **Chosen**, mainly for clarity: Left/Right have no tap bound (aim reads held keys), so `Defer` would have nothing to delay. Holding both keys also cancels rotation (left + right = 0) |
 
 ## Verification
 
 | Requirement | Check |
 |---|---|
-| >= 2 colors, >= 2 rows at start | `bubble_tests`: level layout test |
+| >= 2 colors, >= 2 rows at start | `bubble_burst_tests`: level layout test |
 | Lowering periodically | test: after `lowerEverySeconds`, every bubble is one row lower |
 | Rotate and fire | test: aim held for 0.5 s changes the angle; fire launches; shot snaps |
 | Game over at bottom | test: lowering into the deadline sets `Status::Lost` |
