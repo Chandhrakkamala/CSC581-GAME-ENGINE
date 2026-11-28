@@ -110,6 +110,11 @@ target_include_directories(bubble_rules PUBLIC games/raghav_bubble)
 target_link_libraries(bubble_rules PUBLIC game_engine)
 add_executable(bubble_burst games/raghav_bubble/main.cpp games/raghav_bubble/BubbleGame.cpp)
 target_link_libraries(bubble_burst PRIVATE bubble_rules)
+add_library(snake_rules games/raghav_snake/SnakeBoard.cpp)
+target_include_directories(snake_rules PUBLIC games/raghav_snake)
+target_link_libraries(snake_rules PUBLIC game_engine)
+add_executable(snake games/raghav_snake/main.cpp)
+target_link_libraries(snake PRIVATE snake_rules)
 
 # Vampire Survivors (multiplayer): game rules shared by client and server,
 # the SDL client, and the headless server. Needs the networking module.
@@ -144,7 +149,7 @@ if(BUILD_TESTING)
 endif()
 
 if(WIN32 AND MINGW)
-    foreach(app raghav_game raghav_multiplayer raghav_server bubble_burst)
+    foreach(app raghav_game raghav_multiplayer raghav_server bubble_burst snake)
         if(TARGET ${app})
             add_custom_command(TARGET ${app} POST_BUILD
                 COMMAND ${CMAKE_COMMAND}
