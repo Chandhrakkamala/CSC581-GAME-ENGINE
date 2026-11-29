@@ -103,6 +103,13 @@ void aimRotatesWhileHeldAndStopsAtTheLimit() {
     require(b.aimDegrees() == held, "releasing the key stops rotation");
 }
 
+void partialAimTurnsProportionallySlower() {
+    Board b(quiet(), {"R"});
+    press(b, "aim", 0.3f);  // what Shift + Right produces
+    for (int i = 0; i < 30; ++i) b.step(1.0f / 60);
+    require(std::abs(b.aimDegrees() - 15.0f) < 0.5f, "30% aim for 0.5 s turns 15 degrees, not 50");
+}
+
 void firedBubbleSticksToTheGrid() {
     Board b(quiet(), {"R........."});
     b.loadCurrent(Kind::Normal, Color::Blue);
@@ -297,6 +304,7 @@ int main() {
     const std::vector<std::pair<const char*, void (*)()>> tests{
         {"shippedLevelMeetsTheHandoutMinimums", shippedLevelMeetsTheHandoutMinimums},
         {"aimRotatesWhileHeldAndStopsAtTheLimit", aimRotatesWhileHeldAndStopsAtTheLimit},
+        {"partialAimTurnsProportionallySlower", partialAimTurnsProportionallySlower},
         {"firedBubbleSticksToTheGrid", firedBubbleSticksToTheGrid},
         {"onlyOneShotFliesAtATime", onlyOneShotFliesAtATime},
         {"bubblesLowerOnATimer", bubblesLowerOnATimer},

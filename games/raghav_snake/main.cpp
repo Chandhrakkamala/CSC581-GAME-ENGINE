@@ -28,7 +28,9 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    engine::Engine app("Snake", 1100, 1000);
+    // Fits a 1080p screen with the title bar and taskbar; the canvas scales
+    // to whatever size the player resizes the window to.
+    engine::Engine app("Snake", 1000, 860);
     if (!app.initialize()) return 1;
     app.setMaxFrameRate(144);
 

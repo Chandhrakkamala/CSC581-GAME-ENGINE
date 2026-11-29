@@ -109,7 +109,11 @@ void BubbleGame::update(float dt) {
     } else {
         const float right = (isKeyPressed(SDL_SCANCODE_RIGHT) || isKeyPressed(SDL_SCANCODE_D)) ? 1.0f : 0.0f;
         const float left = (isKeyPressed(SDL_SCANCODE_LEFT) || isKeyPressed(SDL_SCANCODE_A)) ? 1.0f : 0.0f;
-        inputs_.set(board_.events(), "aim", right - left);  // both held = 0: the chord also stops rotation
+        // Shift gives fine aim (30% speed): full speed turns 10 degrees per
+        // tenth of a second, too coarse to thread a gap. Both arrows held
+        // give 0, so the bomb chord also stops rotation.
+        const bool fine = isKeyPressed(SDL_SCANCODE_LSHIFT) || isKeyPressed(SDL_SCANCODE_RSHIFT);
+        inputs_.set(board_.events(), "aim", (right - left) * (fine ? 0.3f : 1.0f));
         patterns_.update(inputs_, board_.events(), app_.gameTimeline().getTime(), app_.timeScale());
     }
     board_.step(dt);
@@ -236,10 +240,14 @@ void BubbleGame::render(SDL_Renderer* r, int width, int height) const {
     if (board_.bombReady()) text(r, v, px + 100, top + 240, "READY!", rgb(255, 140, 40));
 
     char lowering[48];
-    std::snprintf(lowering, sizeof lowering, "CEILING DROPS IN %.1fs", std::max(0.0f, board_.secondsUntilLowering()));
+    if (board_.status() == Status::Playing) {
+        std::snprintf(lowering, sizeof lowering, "CEILING DROPS IN %.1fs", std::max(0.0f, board_.secondsUntilLowering()));
+    } else {
+        std::snprintf(lowering, sizeof lowering, "CEILING STOPPED");
+    }
     text(r, v, px, top + 278, lowering, dim);
 
-    text(r, v, px, top + 318, "LEFT/RIGHT  aim", dim);
+    text(r, v, px, top + 318, "LEFT/RIGHT  aim (+SHIFT fine)", dim);
     text(r, v, px, top + 336, "SPACE       fire", dim);
     text(r, v, px, top + 354, "DOWN        swap", dim);
     text(r, v, px, top + 372, "P pause  R restart", dim);
@@ -261,9 +269,7 @@ void BubbleGame::render(SDL_Renderer* r, int width, int height) const {
         text(r, v, px, y += 16, line, dim, 1.2f);
     }
 
-    if (app_.isPaused()) {
-        text(r, v, left + fieldW / 2 - 84, top + 260, "PAUSED", ink, 4.0f);
-    }
+    if (app_.isPaused()) arcade::banner(r, v, left, fieldW, top + 280, "PAUSED", ink);
     if (board_.status() != Status::Playing) {
         fillRect(r, v, left, top + 220, fieldW, 120, rgb(10, 12, 24, 0.82f));
         const bool won = board_.status() == Status::Won;

@@ -350,7 +350,7 @@ void SnakeGame::render(SDL_Renderer* r, int width, int height) const {
         textCentered(r, v, cx, cy + 2, buf, ink, 2.0f);
         textCentered(r, v, cx, cy + 36, "SPACE or R to play again", dim, 1.6f);
     } else if (app_.isPaused()) {
-        textCentered(r, v, cx, cy - 16, "PAUSED", ink, 4.0f);
+        arcade::banner(r, v, fieldX(), fieldW, cy, "PAUSED", ink);
     }
 }
 

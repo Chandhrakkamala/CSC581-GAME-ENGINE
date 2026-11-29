@@ -114,4 +114,13 @@ inline void textCentered(SDL_Renderer* r, const View& v, float cx, float y, cons
     text(r, v, cx - textWidth(s, size) / 2, y, s, c, size);
 }
 
+// Centered text on a translucent dark band across [x, x + w], so the text
+// stays readable over a busy playfield (pause, game over).
+inline void banner(SDL_Renderer* r, const View& v, float x, float w, float centerY, const std::string& s,
+                   SDL_FColor ink, float size = 4.0f) {
+    const float h = 8.0f * size + 28.0f;
+    fillRect(r, v, x, centerY - h / 2, w, h, rgb(8, 10, 18, 0.82f));
+    textCentered(r, v, x + w / 2, centerY - 4.0f * size, s, ink, size);
+}
+
 } // namespace arcade
