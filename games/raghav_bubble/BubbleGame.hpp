@@ -1,6 +1,5 @@
 #pragma once
-// Bubble Burst client: turns keys into InputEvents and draws a Board.
-// All game rules live in BubbleBoard; this class owns only presentation.
+// Bubble Burst client: input and drawing. The rules live in BubbleBoard.
 #include "BubbleBoard.hpp"
 
 #include "engine/Engine.hpp"

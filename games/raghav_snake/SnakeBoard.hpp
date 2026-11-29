@@ -1,21 +1,16 @@
 #pragma once
-// Snake prototype (Milestone 5, Section 4). Rules only; no SDL.
+// Snake rules (Milestone 5, Section 4). No SDL.
 //
-// Memory: the body is a linked list of Segments from a fixed engine pool
-// sized to the whole grid (the longest possible snake). Every move creates a
-// new head and, unless the snake is growing, destroys the tail, so the pool
-// sees one allocation and one free per move without ever touching the heap.
-// Food placement lists the free cells in StackAllocator scratch memory, and
-// queued turns live in a fixed two-slot buffer: the rules themselves never
-// allocate during play.
+// Memory: the body is a linked list of Segments from a pool sized to the
+// grid, so each move is one pool allocation (new head) and one free (tail).
+// Food placement uses StackAllocator scratch; turns use a fixed buffer.
 //
-// Events (engine core types):
-//   InputEvent "up" "down" "left" "right"          turn (queued, max 2)
-//   InputEvent "dash_up" ... "dash_right"          double-tap: jump 3 cells ahead
-//                                                  (then a cooldown before the next dash)
-//   CollisionEvent{head, food id | kWall | kSelf}  the head entered something
-//   DeathEvent{kSnake, 0, "wall" | "self"}         game over
-//   SpawnEvent{food id, "food", x, y}              food placed on a free cell
+// Events:
+//   InputEvent "up" "down" "left" "right"        turn (up to 2 queued)
+//   InputEvent "dash_up" ... "dash_right"        jump 3 cells, then a cooldown
+//   CollisionEvent{kSnake, food | kWall | kSelf}
+//   DeathEvent{kSnake, 0, "wall" | "self"}
+//   SpawnEvent{food, "food", x, y}
 #include "engine/event/CoreEvents.hpp"
 #include "engine/event/EventManager.hpp"
 #include "engine/memory/ObjectAllocator.hpp"

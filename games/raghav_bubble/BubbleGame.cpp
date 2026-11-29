@@ -84,8 +84,6 @@ const char* kindName(Kind kind) {
 
 } // namespace
 
-// ---- game -------------------------------------------------------------------------
-
 BubbleGame::BubbleGame(engine::Engine& app, bool autopilot)
     : app_(app), board_(gameConfig(), levelOne(), &app.gameTimeline()), autopilot_(autopilot) {
     using engine::input::ChordPolicy;
@@ -169,7 +167,6 @@ void BubbleGame::render(SDL_Renderer* r, int width, int height) const {
         fillRect(r, v, x, ceilingBottom - 4, 12, 4, rgb(88, 98, 150));
     }
 
-    // Deadline.
     const float deadline = board_.deadlineY();
     for (float x = left; x < left + fieldW; x += 18) fillRect(r, v, x, deadline, 10, 2, rgb(236, 84, 96, 0.8f));
 
@@ -186,7 +183,6 @@ void BubbleGame::render(SDL_Renderer* r, int width, int height) const {
         }
     }
 
-    // Grid.
     for (int row = 0; row < board_.rows(); ++row) {
         for (int col = 0; col < board_.columnsIn(row); ++col) {
             const Cell& c = board_.cell(row, col);
@@ -196,7 +192,6 @@ void BubbleGame::render(SDL_Renderer* r, int width, int height) const {
         }
     }
 
-    // Pooled effects.
     for (const FallingBubble* f : board_.falling()) {
         const float k = f->popping ? std::max(0.0f, 1 - f->age / 0.22f) : 1.0f;
         drawBubble(r, v, f->x, f->y, (R - 1) * (f->popping ? 0.6f + 0.6f * (1 - k) : 1.0f), f->kind, f->color,
@@ -219,7 +214,6 @@ void BubbleGame::render(SDL_Renderer* r, int width, int height) const {
     if (!board_.shot()) drawBubble(r, v, gun.x, gun.y, R - 1, board_.currentKind(), board_.currentColor());
     if (const auto& shot = board_.shot()) drawBubble(r, v, shot->x, shot->y, R - 1, shot->kind, shot->color);
 
-    // Side panel.
     const float px = left + fieldW + kMargin + 8;
     const SDL_FColor ink = rgb(230, 234, 250), dim = rgb(150, 158, 190), accent = rgb(246, 204, 70);
     text(r, v, px, top - 4, "BUBBLE", accent, 3.2f);

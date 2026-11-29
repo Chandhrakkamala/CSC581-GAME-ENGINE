@@ -148,8 +148,6 @@ void Board::clearEffects() {
     sparkList_.clear();
 }
 
-// ---- geometry ------------------------------------------------------------------
-
 bool Board::valid(int row, int col) const {
     return row >= 0 && row < config_.rows && col >= 0 && col < columnsIn(row);
 }
@@ -261,8 +259,6 @@ int Board::tracePath(Point* out, int max) const {
     if (n < max) out[n++] = {x, y};
     return n;
 }
-
-// ---- simulation -----------------------------------------------------------------
 
 void Board::step(float dt) {
     events_.dispatchDue();  // input raised since the last frame
@@ -378,8 +374,6 @@ void Board::launch(Kind kind, Color color) {
     shot_ = Shot{nextId_++, kind, color, g.x, g.y,
                  config_.shotSpeed * std::sin(rad), -config_.shotSpeed * std::cos(rad)};
 }
-
-// ---- event handlers -------------------------------------------------------------
 
 void Board::onInput(const InputEvent& e) {
     if (e.action == "aim") {

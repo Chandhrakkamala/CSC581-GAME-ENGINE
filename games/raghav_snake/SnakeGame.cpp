@@ -144,8 +144,6 @@ void SnakeGame::update(float dt) {
     updateParticles(dt);
 }
 
-// ---- effects (pooled) --------------------------------------------------------------
-
 void SnakeGame::burst(float cellX, float cellY, SDL_FColor color, int count, float speed) {
     std::uniform_real_distribution<float> angle(0, 2 * arcade::kPi), scale(0.35f, 1.0f), life(0.35f, 0.7f);
     for (int i = 0; i < count; ++i) {
@@ -174,8 +172,6 @@ void SnakeGame::updateParticles(float dt) {
         }
     }
 }
-
-// ---- autopilot ---------------------------------------------------------------------
 
 // Free cells reachable from (x, y): a breadth-first flood fill whose visited
 // map and queue are borrowed from stack scratch memory for this call only.
@@ -223,14 +219,12 @@ void SnakeGame::steerAutomatically() {
         inputs_.trigger(board_.events(), dirName(best));
         return;
     }
-    // Straight at the food, far away, with three clear cells: dash.
+    // Dash when the food is straight ahead and at least 6 cells away.
     const Step s = delta(best);
     const int dx = board_.foodX() - hx, dy = board_.foodY() - hy;
     const bool aligned = (s.dx != 0 && dy == 0 && dx * s.dx >= 6) || (s.dy != 0 && dx == 0 && dy * s.dy >= 6);
     if (aligned && board_.dashReady()) inputs_.trigger(board_.events(), std::string("dash_") + dirName(best));
 }
-
-// ---- drawing -----------------------------------------------------------------------
 
 void SnakeGame::render(SDL_Renderer* r, int width, int height) const {
     const auto& cfg = board_.config();
@@ -301,7 +295,6 @@ void SnakeGame::render(SDL_Renderer* r, int width, int height) const {
         disc(r, v, q->x, q->y, q->size * (0.4f + 0.6f * k), arcade::withAlpha(q->color, k));
     }
 
-    // HUD.
     const SDL_FColor ink = rgb(226, 238, 230), dim = rgb(140, 170, 152), accent = rgb(250, 226, 120);
     text(r, v, kMargin, kMargin, "SNAKE", accent, 3.4f);
     char buf[96];
@@ -335,7 +328,6 @@ void SnakeGame::render(SDL_Renderer* r, int width, int height) const {
         text(r, v, kMargin, fieldY() + fieldH + 32, buf, dim, 1.3f);
     }
 
-    // Overlays.
     const float cx = fieldX() + fieldW / 2, cy = fieldY() + fieldH / 2;
     if (phase_ == Phase::Ready) {
         // Below the middle row, so the waiting snake stays visible.

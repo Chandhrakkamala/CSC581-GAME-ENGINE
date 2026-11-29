@@ -1,26 +1,16 @@
 #pragma once
-// Bubble Burst: the rules of a hex-grid bubble shooter (Milestone 5, Section 3).
+// Bubble Burst rules (Milestone 5, Section 3). No SDL: tests drive the board
+// through events and step(), the same path the game uses.
 //
-// Board owns every piece of game state and has no SDL dependency, so tests
-// drive it through the same path the game uses:
+// Memory: the grid is a fixed array; popping/falling bubbles and sparks come
+// from engine pools; flood fills use StackAllocator scratch per shot.
 //
-//     bubble::Board board(config, bubble::levelOne());
-//     board.events().raise(InputEvent{1, "fire"});   // what the Space key produces
-//     board.step(1.0f / 60);
-//
-// Memory (Section 1):
-//   * the grid is a fixed array sized at construction: it never allocates;
-//   * popping/falling bubbles and sparks come from engine pools
-//     (ObjectAllocator): they are created and destroyed on every match;
-//   * flood fills borrow scratch arrays from a StackAllocator and roll it back
-//     when the handler returns.
-//
-// Events (Milestone 4 manager, engine core event types):
-//   InputEvent "aim"(-1..1) "fire" "swap" "bomb" -> gun
-//   CollisionEvent{shot, target}  shot touched a bubble (target id) or the ceiling (0)
-//   DeathEvent{bubble, shot, cause} cause = "match" | "drop" | "bomb"
-//   SpawnEvent{shot, "next"}      load the next bubble after a launch
-//   CeilingLowered                the grid moves down one row (game event)
+// Events:
+//   InputEvent "aim" (-1..1), "fire", "swap", "bomb"
+//   CollisionEvent{shot, target}      target is a bubble id, or 0 for the ceiling
+//   DeathEvent{bubble, shot, cause}   cause is "match", "drop" or "bomb"
+//   SpawnEvent{shot, "next"}          loads the next bubble after a launch
+//   CeilingLowered                    moves the grid down one row
 #include "engine/event/CoreEvents.hpp"
 #include "engine/event/EventManager.hpp"
 #include "engine/memory/ObjectAllocator.hpp"
@@ -102,15 +92,14 @@ public:
     Board(const Board&) = delete;
     Board& operator=(const Board&) = delete;
 
-    // Applies queued input, advances the shot, animations and the ceiling
-    // timer, then checks for a win or a loss.
+    // Applies queued input, moves the shot and effects, runs the ceiling timer,
+    // then checks for a win or a loss.
     void step(float dt);
     // Reloads the layout and clears score, meter, shot and animations.
     void reset();
 
     engine::event::EventManager& events() { return events_; }
 
-    // ---- state ------------------------------------------------------------
     Status status() const { return status_; }
     int score() const { return score_; }
     int bombCharge() const { return bombCharge_; }
@@ -129,7 +118,6 @@ public:
     MemoryReport memory() const;
     const BoardConfig& config() const { return config_; }
 
-    // ---- grid ---------------------------------------------------------------
     int rows() const { return config_.rows; }
     int columnsIn(int row) const { return row % 2 ? config_.columns - 1 : config_.columns; }
     bool valid(int row, int col) const;

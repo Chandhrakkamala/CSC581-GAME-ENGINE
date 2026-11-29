@@ -1,7 +1,6 @@
 #pragma once
-// Snake client: phases (ready, playing, game over), keys -> InputEvents via the
-// engine's pattern system, smooth drawing between grid cells, and pooled
-// particle effects. All game rules live in SnakeBoard.
+// Snake client: input, phases (ready, playing, game over) and drawing.
+// The rules live in SnakeBoard.
 #include "SnakeBoard.hpp"
 
 #include "engine/Engine.hpp"

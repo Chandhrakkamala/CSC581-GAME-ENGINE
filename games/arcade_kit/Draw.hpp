@@ -1,8 +1,7 @@
 #pragma once
-// Small drawing kit shared by Bubble Burst and Snake. SDL has no circle
-// primitive, so discs are triangle fans sent to SDL_RenderGeometry. Every
-// function draws in "canvas" units; View maps the canvas onto the window,
-// keeping its aspect ratio and centering it.
+// Drawing helpers shared by Bubble Burst and Snake. Everything is drawn in
+// canvas units; View fits the canvas into the window. SDL has no circle
+// primitive, so discs are triangle fans.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -82,8 +81,7 @@ inline void fillRect(SDL_Renderer* r, const View& v, float x, float y, float w, 
     SDL_RenderFillRect(r, &rect);
 }
 
-// Rectangle with round ends: two discs joined by a rectangle. Draws a thick
-// line from (x1, y1) to (x2, y2) when the points share an axis.
+// Thick line with round ends between two points on the same row or column.
 inline void capsule(SDL_Renderer* r, const View& v, float x1, float y1, float x2, float y2, float radius,
                     SDL_FColor c) {
     disc(r, v, x1, y1, radius, c);

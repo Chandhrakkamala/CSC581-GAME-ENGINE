@@ -1,12 +1,6 @@
 #pragma once
-// Scratch memory helpers shared by Bubble Burst and Snake, built on the
-// engine's StackAllocator (Milestone 5, Section 1).
-//
-//     {
-//         arcade::ScratchScope scope(stack);              // remember the top
-//         int* queue = arcade::scratchArray<int>(stack, n);
-//         ...                                             // use it
-//     }                                                   // top rolled back here
+// Temporary arrays from the engine's StackAllocator, released together when
+// the enclosing ScratchScope ends. Shared by Bubble Burst and Snake.
 #include "engine/memory/StackAllocator.hpp"
 
 #include <algorithm>
