@@ -30,6 +30,8 @@ struct Tracked {
 int Tracked::alive = 0;
 
 struct alignas(64) CacheLine { float data[16]; };
+// Beyond what the old one-byte shift allowed (128).
+struct alignas(256) PageAligned { double data[4]; };
 
 struct Throws {
     explicit Throws(bool fail) { if (fail) throw std::runtime_error("ctor"); }
@@ -101,6 +103,13 @@ void poolAlignmentAndIteration() {
     while (CacheLine* p = lines.create()) all.push_back(p);
     check(all.size() == 10, "fill to capacity");
     for (auto* p : all) check(isAligned(p, 64), "over-aligned type aligned in pool");
+
+    PoolAllocator<PageAligned> big(3, PoolOptions::chunked(9));
+    for (int i = 0; i < 9; ++i) {
+        PageAligned* p = big.create();
+        check(p && isAligned(p, 256), "256-byte alignment in every chunk");
+    }
+    check(big.chunkCount() == 3, "grown chunks aligned too");
 
     PoolAllocator<Tracked> pool(8);
     for (int i = 0; i < 8; ++i) pool.create(i);

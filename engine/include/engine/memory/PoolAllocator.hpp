@@ -25,8 +25,16 @@
 // every frame. Chunk 0 (the designer's reservation) is never released.
 //
 // How it works:
-//  * Alignment: each chunk comes from allocateAligned (Alignment.hpp); slots are
-//    a union sized and aligned for T, so every object is correctly aligned.
+//  * Alignment: a chunk is `new Slot[count]`. Slot is a union declared
+//    alignas(T), and since C++17 `new` of an over-aligned type uses the aligned
+//    allocation function by itself, so the chunk start is aligned for T with any
+//    power-of-two alignment. A type's size is always a multiple of its
+//    alignment, and a chunk holds nothing but slots (no header), so every slot
+//    in it is aligned too. Creating the array constructs no T: Slot is raw
+//    bytes; objects are built later with placement new.
+//    (The lecture's manual over-allocate-and-shift technique, Alignment.hpp, is
+//    still used by StackAllocator, which packs differently aligned allocations
+//    into one block.)
 //  * Free lists: each chunk threads its own free slots through the slots
 //    themselves (a free slot stores the index of the next free slot). The pool
 //    keeps the set of chunks that have a free slot and always fills the lowest
@@ -46,7 +54,6 @@
 // never T*: freed slots are reused immediately, so a stale pointer would point
 // at a different, live object.
 
-#include "engine/memory/Alignment.hpp"
 #include "engine/memory/MemoryStats.hpp"
 
 #include <algorithm>
@@ -113,7 +120,7 @@ public:
 
     ~PoolAllocator() {
         destroyAll();
-        for (auto& chunk : chunks_) freeAligned(chunk.slots);
+        for (auto& chunk : chunks_) delete[] chunk.slots;
     }
 
     PoolAllocator(const PoolAllocator&) = delete;
@@ -301,7 +308,7 @@ private:
             chunks_.emplace_back();
         }
         Chunk& chunk = chunks_[id];
-        chunk.slots = static_cast<Slot*>(allocateAligned(sizeof(Slot) * slotCount, alignof(Slot)));
+        chunk.slots = new Slot[slotCount];   // aligned for T; constructs no T
         chunk.slotCount = slotCount;
         chunk.live = 0;
         chunk.generation.assign(slotCount, chunk.nextGeneration);
@@ -370,7 +377,7 @@ private:
         ranges_.erase(std::find_if(ranges_.begin(), ranges_.end(),
                                    [&](const Range& r) { return r.begin == begin; }));
         available_.erase(id);
-        freeAligned(chunk.slots);
+        delete[] chunk.slots;
         chunk.slots = nullptr;
         totalSlots_ -= chunk.slotCount;
         stats_.bytesReserved -= sizeof(Slot) * chunk.slotCount;

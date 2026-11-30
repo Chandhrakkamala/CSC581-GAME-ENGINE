@@ -26,9 +26,19 @@ changed; the spec only requires *new* games to use the custom allocator.
   a spare (hysteresis), so a count hovering at a chunk boundary does not allocate and free every frame.
   Chunk 0, the designer's reservation, is never released. New objects fill the lowest chunk with room,
   so objects concentrate in early chunks and later ones can empty out.
-- **Alignment.** Chunks come from `allocateAligned` (the lecture's method: over-allocate, shift up by
-  `n - (a & (n-1))`, store the shift in the byte before the block). Slots are a union sized and aligned
-  for `T`, so every object is aligned, including over-aligned types (tested with `alignas(64)`).
+- **Alignment.** A chunk is `new Slot[count]`, where `Slot` is a union declared `alignas(T)`. Since
+  C++17, `new` of an over-aligned type calls the aligned allocation function by itself, so the chunk
+  start is aligned for any power-of-two alignment. A type's size is always a multiple of its alignment
+  and a chunk holds only slots (no header), so every slot inside it is aligned as well. Creating the
+  array constructs no `T` (a slot is raw bytes); objects are built with placement `new` and destroyed
+  with an explicit `~T()`. Tested with `alignas(64)` and `alignas(256)` types, in every chunk.
+- **Alignment, version history.** The first version reserved chunks with the lecture's manual method
+  (`malloc` extra bytes, shift up by `n - (a & (n-1))`, store the shift in the byte before the block).
+  A one-byte shift limits alignment to 128 bytes, and because every slot in a pool has the same type,
+  the pool only needs its chunk start aligned, which aligned `new[]` provides with no limit. The manual
+  technique stays in `StackAllocator`, where allocations of different sizes and alignments share one
+  block and each start has to be rounded up. Alignment is always a power of two (C++ requires it and
+  the allocators check it), which is what makes the bitwise formula valid.
 - **Free lists.** Each chunk threads its free slots through the slots themselves (an index per free slot,
   no extra memory), and the pool keeps the set of chunks with a free slot. Create and destroy are O(1)
   within a chunk.
@@ -87,11 +97,23 @@ EventManager / game    queue, record, replay, network; game handlers decide beha
 
 - The designer gives each pattern its keys (a `std::vector`, so any N), a timing window and an action.
 - **Chords** match, in any order, on the press that completes them, when all keys are held and the first
-  and last presses are within the window. Overlapping chords are tried longest first; keys used by a
-  chord are consumed until released, so one physical chord fires once.
+  and last presses are within the window. Keys used by a chord are consumed until released, so one
+  physical chord fires once.
+- **Overlapping chords: the longer chord wins in every press order.** Trying chords longest first only
+  settles the case where one press completes both. With W+D (dash) and W+A+D (super dash), pressing
+  W, D, then A completes W+D first. So when a chord completes while a longer chord containing it could
+  still complete, the shorter chord *waits*, without using up its keys, until the longer chord's window
+  has run out (measured from its first press) or one of the keys is released; if the longer chord
+  completes in the meantime, only it fires. This is the lecture's "delay so the chord can preempt"
+  idea applied one level up, from single keys to chords. Cost: up to one window of delay for the
+  shorter chord, and only when a longer chord containing it is bound. Tested in all six press orders,
+  for both policies.
 - **Sequences** use a timestamped history buffer and match when the newest presses equal the pattern in
   order, with no gap between steps above `maxGapUs` and optionally the whole pattern inside `maxTotalUs`.
-  Any other key pressed in between breaks the sequence.
+  Any other key pressed in between breaks the sequence. Sequences are tried longest first, so A, D, D
+  wins over D, D whatever order they were bound in (both complete on the last D). Known limit: a
+  sequence that is the *start* of a longer one (D, D inside D, D, A) fires as soon as it completes, so
+  the longer one can never complete; such pairs should not be bound together.
 - **Conflict resolution (HID lecture: "delay the event so it can be preempted by the chord").** Each chord
   picks a policy. `Defer` holds the component keys' own taps for the window and cancels them if the chord
   completes (they fire late otherwise, or at release if that is sooner). `Overlay` lets them fire at once

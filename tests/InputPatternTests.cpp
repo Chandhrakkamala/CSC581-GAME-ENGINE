@@ -6,6 +6,7 @@
 #include "engine/time/Clock.hpp"
 #include "engine/time/Timeline.hpp"
 
+#include <algorithm>
 #include <array>
 #include <iostream>
 #include <string>
@@ -86,7 +87,67 @@ void longestChordWins() {
     s.keyUp(W, 50 * ms); s.keyUp(D, 50 * ms);
     s.keyDown(W, 100 * ms);
     s.keyDown(D, 120 * ms);
-    check(actions(s) == List{"dash"}, "2-key chord on its own");
+    check(actions(s).empty(), "2-key chord waits while the 3-key chord is still possible");
+    s.advance(250 * ms);
+    check(actions(s).empty(), "still possible exactly at the deadline (100 + 150 ms)");
+    s.advance(251 * ms);
+    check(actions(s) == List{"dash"}, "2-key chord fires once the longer one is impossible");
+    s.advance(1000 * ms);
+    check(actions(s).empty(), "and only once");
+}
+
+// The review case: the 2-key chord completes before the third key arrives.
+// Every order of W, A, D must give super_dash and nothing else.
+void longestChordWinsInEveryOrder() {
+    for (const auto policy : {ChordPolicy::Defer, ChordPolicy::Overlay}) {
+        std::array<SDL_Scancode, 3> order{A, D, W};   // sorted, for next_permutation
+        do {
+            InputPatternSystem s;
+            s.bindChord({{W, D}, "dash", 150 * ms, policy});
+            s.bindChord({{W, A, D}, "super_dash", 150 * ms, policy});
+            s.keyDown(order[0], 0);
+            s.keyDown(order[1], 20 * ms);
+            s.keyDown(order[2], 40 * ms);
+            s.advance(1000 * ms);
+            std::string name;
+            for (auto k : order) name += SDL_GetScancodeName(k);
+            check(actions(s) == List{"super_dash"},
+                  std::string(policy == ChordPolicy::Defer ? "defer " : "overlay ") + name + ": super_dash only");
+        } while (std::next_permutation(order.begin(), order.end()));
+    }
+}
+
+void shorterChordWaitEndsEarly() {
+    InputPatternSystem s;
+    s.bindTap(A, "left");
+    s.bindChord({{W, D}, "dash", 150 * ms});
+    s.bindChord({{W, A, D}, "super_dash", 150 * ms});
+
+    // Releasing a key ends the wait: dash fires at the release.
+    s.keyDown(W, 0);
+    s.keyDown(D, 20 * ms);
+    check(s.pendingChords() == 1, "dash waiting");
+    s.keyUp(D, 60 * ms);
+    auto m = s.takeMatches();
+    check(m.size() == 1 && m[0].action == "dash" && m[0].timeUs == 60 * ms, "release fires the waiting chord");
+    s.keyUp(W, 70 * ms);
+
+    // Third key too late: dash fires at the deadline, then A is just a tap.
+    s.keyDown(W, 1000 * ms);
+    s.keyDown(D, 1020 * ms);
+    s.keyDown(A, 1200 * ms);   // 200 ms after W: outside super_dash's window
+    s.advance(1500 * ms);
+    m = s.takeMatches();
+    check(m.size() == 2 && m[0].action == "dash" && m[0].timeUs == 1150 * ms && m[1].action == "left",
+          "late third key: dash at the deadline, then A's own action");
+    s.keyUp(W, 1600 * ms); s.keyUp(D, 1600 * ms); s.keyUp(A, 1600 * ms);
+
+    // No longer chord bound around it: no waiting at all.
+    InputPatternSystem plain;
+    plain.bindChord({{W, D}, "dash", 150 * ms});
+    plain.keyDown(W, 0);
+    plain.keyDown(D, 20 * ms);
+    check(actions(plain) == List{"dash"} && plain.pendingChords() == 0, "no wait without a longer chord");
 }
 
 void twoChordsShareKeys() {
@@ -134,6 +195,18 @@ void sequences() {
     s.keyUp(D, 310 * ms);
     s.keyDown(D, 900 * ms);
     check(actions(s) == List{"right"}, "too slow: no double tap");
+
+    // Longest first, whatever the binding order (review bug 2).
+    InputPatternSystem order;
+    order.bindSequence({{D, D}, "dash_right", 250 * ms});
+    order.bindSequence({{A, D, D}, "special", 250 * ms});
+    order.keyDown(A, 0);         order.keyUp(A, 10 * ms);
+    order.keyDown(D, 100 * ms);  order.keyUp(D, 110 * ms);
+    order.keyDown(D, 200 * ms);  order.keyUp(D, 210 * ms);
+    check(actions(order) == List{"special"}, "A, D, D beats D, D bound first");
+    order.keyDown(D, 1000 * ms); order.keyUp(D, 1010 * ms);
+    order.keyDown(D, 1100 * ms);
+    check(actions(order) == List{"dash_right"}, "D, D on its own still works");
 
     InputPatternSystem konami;
     const SDL_Scancode code[] = {SDL_SCANCODE_UP, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN};
@@ -263,6 +336,8 @@ int main() {
     tooSlowFallsBackToTaps();
     releaseFiresEarly();
     longestChordWins();
+    longestChordWinsInEveryOrder();
+    shorterChordWaitEndsEarly();
     twoChordsShareKeys();
     overlayPassesThrough();
     keyRepeatIgnored();

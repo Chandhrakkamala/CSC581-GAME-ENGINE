@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -40,6 +42,11 @@ void InputPatternSystem::bindSequence(SequenceBinding sequence) {
     }
     historyLimit_ = std::max(historyLimit_, sequence.keys.size());
     sequences_.push_back(std::move(sequence));
+    // Longest first, like chords: A, D, D must win over D, D, which ends on the
+    // same press. Equal lengths keep the order they were bound in.
+    std::stable_sort(sequences_.begin(), sequences_.end(), [](const SequenceBinding& a, const SequenceBinding& b) {
+        return a.keys.size() > b.keys.size();
+    });
 }
 
 void InputPatternSystem::clearBindings() {
@@ -53,6 +60,7 @@ void InputPatternSystem::clearBindings() {
 void InputPatternSystem::reset() {
     held_.clear();
     pending_.clear();
+    pendingChords_.clear();
     history_.clear();
     matches_.clear();
     lastTimeUs_ = std::numeric_limits<std::int64_t>::min();
@@ -70,23 +78,42 @@ void InputPatternSystem::keyDown(SDL_Scancode key, std::int64_t timeUs) {
 
     const ChordBinding* chord = completeChord(key);
     if (chord && chord->policy == ChordPolicy::Defer) {
-        // The completing key's own tap is swallowed together with the others.
-        emit(PatternMatch::Kind::Chord, chord->action, timeUs);
-    } else {
+        // Pre-empt: the chord's keys' own actions never happen (the completing
+        // key's tap is swallowed too), whether the chord fires now or waits.
+        cancelTaps(chord->keys);
+    } else if (taps_.count(key)) {
         // Overlay chord (or none): the key's own action still happens, at once
         // or deferred while a Defer chord could still complete.
-        if (taps_.count(key)) {
-            const std::int64_t window = chord ? 0 : deferWindow(key);
-            if (window > 0) pending_.push_back(Pending{key, timeUs + window});
-            else emitTap(key, timeUs);
-        }
-        if (chord) emit(PatternMatch::Kind::Chord, chord->action, timeUs);
+        const std::int64_t window = chord ? 0 : deferWindow(key);
+        if (window > 0) pending_.push_back(Pending{key, timeUs + window});
+        else emitTap(key, timeUs);
+    }
+    if (chord) {
+        // A longer chord containing this one may still complete (W, D, then A
+        // for W+A+D): wait for it, keeping the keys free, instead of using
+        // them up now.
+        const std::int64_t waitUntil = longerChordDeadline(*chord, timeUs);
+        if (waitUntil >= timeUs) pendingChords_.push_back(PendingChord{chord->keys, chord->action, waitUntil});
+        else fireChord(chord->keys, chord->action, timeUs);
     }
     matchSequences(timeUs);
 }
 
 void InputPatternSystem::keyUp(SDL_Scancode key, std::int64_t timeUs) {
     advance(timeUs);
+    // A waiting chord that loses a key can no longer become a longer chord:
+    // it fires now.
+    for (std::size_t i = 0; i < pendingChords_.size();) {
+        const PendingChord& p = pendingChords_[i];
+        if (std::find(p.keys.begin(), p.keys.end(), key) != p.keys.end()) {
+            const PendingChord ready = p;
+            pendingChords_.erase(pendingChords_.begin() + static_cast<std::ptrdiff_t>(i));
+            fireChord(ready.keys, ready.action, timeUs);
+            i = 0;   // fireChord may have removed other entries
+        } else {
+            ++i;
+        }
+    }
     held_.erase(key);
     // Released inside its window: no chord can use this press any more, so its
     // own action fires now instead of waiting for the window to end.
@@ -101,6 +128,18 @@ void InputPatternSystem::keyUp(SDL_Scancode key, std::int64_t timeUs) {
 }
 
 void InputPatternSystem::advance(std::int64_t nowUs) {
+    // Waiting chords whose longer chord can no longer complete. Strictly after
+    // the deadline: a press exactly at the deadline still completes the longer one.
+    for (std::size_t i = 0; i < pendingChords_.size();) {
+        if (nowUs > pendingChords_[i].deadline) {
+            const PendingChord ready = pendingChords_[i];
+            pendingChords_.erase(pendingChords_.begin() + static_cast<std::ptrdiff_t>(i));
+            fireChord(ready.keys, ready.action, ready.deadline);
+            i = 0;
+        } else {
+            ++i;
+        }
+    }
     for (auto it = pending_.begin(); it != pending_.end();) {
         if (nowUs >= it->releaseAt) {
             emitTap(it->key, it->releaseAt);
@@ -129,17 +168,57 @@ const ChordBinding* InputPatternSystem::completeChord(SDL_Scancode key) {
             last = std::max(last, it->second.pressedAt);
         }
         if (!complete || last - first > chord.windowUs) continue;
-
-        for (const auto k : chord.keys) held_[k].consumed = true;
-        if (chord.policy == ChordPolicy::Defer) {
-            // Pre-empt: the component keys' own actions never happen.
-            pending_.erase(std::remove_if(pending_.begin(), pending_.end(), [&](const Pending& p) {
-                return std::find(chord.keys.begin(), chord.keys.end(), p.key) != chord.keys.end();
-            }), pending_.end());
-        }
         return &chord;
     }
     return nullptr;
+}
+
+std::int64_t InputPatternSystem::longerChordDeadline(const ChordBinding& chord, std::int64_t nowUs) const {
+    std::int64_t latest = std::numeric_limits<std::int64_t>::min();
+    for (const auto& longer : chords_) {
+        if (longer.keys.size() <= chord.keys.size()) continue;
+        const bool contains = std::all_of(chord.keys.begin(), chord.keys.end(), [&](SDL_Scancode k) {
+            return std::find(longer.keys.begin(), longer.keys.end(), k) != longer.keys.end();
+        });
+        if (!contains) continue;
+        // Still possible only if none of its held keys is used up, at least one
+        // key is still missing, and pressing it now would be inside its window.
+        std::int64_t first = std::numeric_limits<std::int64_t>::max();
+        bool possible = true, missing = false;
+        for (const auto k : longer.keys) {
+            const auto it = held_.find(k);
+            if (it == held_.end()) missing = true;
+            else if (it->second.consumed) possible = false;
+            else first = std::min(first, it->second.pressedAt);
+        }
+        if (!possible || !missing) continue;
+        const std::int64_t deadline = first + longer.windowUs;
+        if (deadline >= nowUs) latest = std::max(latest, deadline);
+    }
+    return latest;
+}
+
+void InputPatternSystem::fireChord(const std::vector<SDL_Scancode>& keys, const std::string& action,
+                                   std::int64_t timeUs) {
+    // Keys are used up until released, so one physical chord fires once.
+    for (const auto k : keys) {
+        const auto it = held_.find(k);
+        if (it != held_.end()) it->second.consumed = true;
+    }
+    // A chord sharing any of these keys that was still waiting (the shorter
+    // chord inside this one) is dropped.
+    pendingChords_.erase(std::remove_if(pendingChords_.begin(), pendingChords_.end(), [&](const PendingChord& p) {
+        return std::any_of(p.keys.begin(), p.keys.end(), [&](SDL_Scancode k) {
+            return std::find(keys.begin(), keys.end(), k) != keys.end();
+        });
+    }), pendingChords_.end());
+    emit(PatternMatch::Kind::Chord, action, timeUs);
+}
+
+void InputPatternSystem::cancelTaps(const std::vector<SDL_Scancode>& keys) {
+    pending_.erase(std::remove_if(pending_.begin(), pending_.end(), [&](const Pending& p) {
+        return std::find(keys.begin(), keys.end(), p.key) != keys.end();
+    }), pending_.end());
 }
 
 void InputPatternSystem::matchSequences(std::int64_t timeUs) {
