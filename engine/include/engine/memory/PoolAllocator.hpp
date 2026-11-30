@@ -39,7 +39,7 @@
 //    in it is aligned too. Creating the array constructs no T: Slot is raw
 //    bytes; objects are built later with placement new.
 //    (The first version used the lecture's manual over-allocate-and-shift
-//    technique, kept in Alignment.hpp; see docs/MILESTONE5_ENGINE_DESIGN.md.)
+//    technique; see docs/MILESTONE5_ENGINE_DESIGN.md.)
 //  * Free lists: each chunk threads its own free slots through the slots
 //    themselves (a free slot stores the index of the next free slot). The pool
 //    keeps the set of chunks that have a free slot and always fills the lowest

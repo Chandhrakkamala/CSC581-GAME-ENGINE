@@ -30,7 +30,6 @@ add_library(game_engine
     engine/src/event/CoreEvents.cpp engine/src/event/SceneState.cpp
     engine/src/event/ReplayController.cpp
     # Milestone 5: memory management and input chords
-    engine/src/memory/Alignment.cpp
     engine/src/input/InputPatterns.cpp
 )
 target_include_directories(game_engine PUBLIC engine/include)

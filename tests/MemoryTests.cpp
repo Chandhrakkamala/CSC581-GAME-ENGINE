@@ -1,5 +1,4 @@
 // Milestone 5, Section 1: allocator tests.
-#include "engine/memory/Alignment.hpp"
 #include "engine/memory/PoolAllocator.hpp"
 
 #include <cstdint>
@@ -13,6 +12,7 @@ using namespace engine::memory;
 
 namespace {
 int failures = 0;
+bool isAligned(const void* p, std::size_t n) { return reinterpret_cast<std::uintptr_t>(p) % n == 0; }
 void check(bool ok, const char* what) {
     if (!ok) { ++failures; std::cerr << "FAIL: " << what << '\n'; }
 }
@@ -34,24 +34,6 @@ struct alignas(256) PageAligned { double data[4]; };
 struct Throws {
     explicit Throws(bool fail) { if (fail) throw std::runtime_error("ctor"); }
 };
-
-void alignment() {
-    check(alignUp(0, 16) == 0, "alignUp keeps aligned address");
-    check(alignUp(1, 16) == 16, "alignUp rounds 1 up to 16");
-    check(alignUp(17, 8) == 24, "alignUp 17 -> 24");
-    check(isPowerOfTwo(64) && !isPowerOfTwo(48), "power of two check");
-    for (std::size_t n : {1u, 2u, 4u, 8u, 16u, 32u, 64u, 128u}) {
-        for (int i = 0; i < 20; ++i) {
-            void* p = allocateAligned(1 + i * 7, n);
-            check(isAligned(p, n), "allocateAligned honours alignment");
-            static_cast<unsigned char*>(p)[0] = 0xAB;   // memory is writable
-            freeAligned(p);
-        }
-    }
-    bool threw = false;
-    try { allocateAligned(8, 48); } catch (const std::invalid_argument&) { threw = true; }
-    check(threw, "non power of two alignment rejected");
-}
 
 void poolBasics() {
     {
@@ -220,7 +202,6 @@ void handlesSurviveReclaim() {
 } // namespace
 
 int main() {
-    alignment();
     poolBasics();
     poolHandles();
     poolAlignmentAndIteration();

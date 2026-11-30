@@ -35,10 +35,9 @@ changed; the spec only requires *new* games to use the custom allocator.
 - **Alignment, version history.** The first version reserved chunks with the lecture's manual method
   (`malloc` extra bytes, shift up by `n - (a & (n-1))`, store the shift in the byte before the block).
   A one-byte shift limits alignment to 128 bytes, and because every slot in a pool has the same type,
-  the pool only needs its chunk start aligned, which aligned `new[]` provides with no limit. The manual
-  helpers remain in `Alignment.hpp` (tested) but no engine code depends on them any more. Alignment is
-  always a power of two (C++ requires it and the helpers check it), which is what makes the bitwise
-  formula valid.
+  the pool only needs its chunk start aligned, which aligned `new[]` provides with no limit, so the
+  manual helpers were removed. (Alignment is always a power of two, which C++ requires; that is what
+  made the lecture's bitwise formula `a & (n - 1)` valid.)
 - **Free lists.** Each chunk threads its free slots through the slots themselves (an index per free slot,
   no extra memory), and the pool keeps the set of chunks with a free slot. Create and destroy are O(1)
   within a chunk.

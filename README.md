@@ -240,7 +240,6 @@ bullets.forEach([&](Bullet& b) { b.update(dt); if (b.dead) bullets.destroy(&b); 
 - `PoolAllocator<T>`: what games use. Per-type pool, aligned chunks (`new Slot[]`), per-chunk free lists,
   optional chunked growth with a maximum and empty-chunk reclamation, generation-checked `PoolHandle`s,
   `make()` for a `std::unique_ptr` that returns the slot.
-- `Alignment.hpp`: `alignUp`, `allocateAligned`, `freeAligned`.
 
 **Input chords and sequences** (`engine/include/engine/input/InputPatterns.hpp`)
 
