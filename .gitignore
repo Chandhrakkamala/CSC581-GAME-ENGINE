@@ -15,3 +15,8 @@
 /docs/milestone3-private/
 /docs/milestone3-evidence/rendered/*.bmp
 /dist/
+
+# Milestone 5 (Raghav): personal notes, drafts and figures stay local.
+# Only the design document is shared.
+/docs/milestone5/raghav/*
+!/docs/milestone5/raghav/DESIGN.md
