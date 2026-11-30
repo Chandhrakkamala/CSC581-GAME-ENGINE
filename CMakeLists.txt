@@ -30,15 +30,12 @@ add_library(game_engine
     engine/src/event/CoreEvents.cpp engine/src/event/SceneState.cpp
     engine/src/event/ReplayController.cpp
     # Milestone 5: memory management and input chords
-    engine/src/memory/Alignment.cpp engine/src/memory/StackAllocator.cpp
+    engine/src/memory/Alignment.cpp
     engine/src/input/InputPatterns.cpp
 )
 target_include_directories(game_engine PUBLIC engine/include)
 target_link_libraries(game_engine PUBLIC SDL3::SDL3 Threads::Threads)
 add_executable(scaling_demo demo/scaling_demo.cpp)
-# Milestone 5: pool vs heap timings for the writeup.
-add_executable(allocator_benchmark benchmarks/AllocatorBenchmark.cpp)
-target_link_libraries(allocator_benchmark PRIVATE game_engine)
 target_link_libraries(scaling_demo PRIVATE game_engine)
 if(WIN32)
     target_link_libraries(game_engine PUBLIC winmm)  # timeBeginPeriod in Clock.cpp

@@ -5,6 +5,12 @@
 //                                                  // memory reserved right now
 //   Bullet* b = bullets.create(x, y, vx, vy);     // placement new, O(1)
 //   bullets.destroy(b);                            // explicit ~Bullet(), O(1)
+//   auto owned = bullets.make(x, y, vx, vy);      // std::unique_ptr that gives
+//                                                  // the slot back when dropped
+//
+// Games use this class directly: it reserves the memory and always returns a
+// constructed, correctly aligned T* (never raw memory). All game-object memory
+// comes from pools; there is no new/delete path per object.
 //
 // FIXED (default, the assignment's requirement). The designer names the type
 // and the number of objects; one aligned block for exactly that many is
@@ -32,9 +38,8 @@
 //    alignment, and a chunk holds nothing but slots (no header), so every slot
 //    in it is aligned too. Creating the array constructs no T: Slot is raw
 //    bytes; objects are built later with placement new.
-//    (The lecture's manual over-allocate-and-shift technique, Alignment.hpp, is
-//    still used by StackAllocator, which packs differently aligned allocations
-//    into one block.)
+//    (The first version used the lecture's manual over-allocate-and-shift
+//    technique, kept in Alignment.hpp; see docs/MILESTONE5_ENGINE_DESIGN.md.)
 //  * Free lists: each chunk threads its own free slots through the slots
 //    themselves (a free slot stores the index of the next free slot). The pool
 //    keeps the set of chunks that have a free slot and always fills the lowest
@@ -60,6 +65,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <new>
 #include <set>
 #include <stdexcept>
@@ -104,6 +110,12 @@ template<class T>
 class PoolAllocator {
 public:
     using Handle = PoolHandle;
+    // Owning pointer whose deleter returns the object to this pool.
+    struct Deleter {
+        PoolAllocator* pool = nullptr;
+        void operator()(T* object) const { if (pool) pool->destroy(object); }
+    };
+    using Ptr = std::unique_ptr<T, Deleter>;
     static constexpr std::uint32_t kInvalid = PoolHandle::kInvalid;
 
     explicit PoolAllocator(std::size_t capacity, PoolOptions options = {})
@@ -151,6 +163,14 @@ public:
         ++stats_.allocations;
         stats_.peak = std::max(stats_.peak, stats_.live);
         return object;
+    }
+
+    // create() wrapped in a std::unique_ptr, for objects with one clear owner:
+    // the slot is returned automatically when the pointer goes away. Empty
+    // when the pool is full and cannot grow. The pool must outlive it.
+    template<class... Args>
+    Ptr make(Args&&... args) {
+        return Ptr(create(std::forward<Args>(args)...), Deleter{this});
     }
 
     // Runs ~T() and returns the slot. Throws on a pointer this pool does not

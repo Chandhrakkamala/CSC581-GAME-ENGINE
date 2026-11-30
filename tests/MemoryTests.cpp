@@ -1,8 +1,6 @@
 // Milestone 5, Section 1: allocator tests.
 #include "engine/memory/Alignment.hpp"
-#include "engine/memory/ObjectAllocator.hpp"
 #include "engine/memory/PoolAllocator.hpp"
-#include "engine/memory/StackAllocator.hpp"
 
 #include <cstdint>
 #include <iostream>
@@ -128,64 +126,14 @@ void poolAlignmentAndIteration() {
     check(throwing.size() == 0 && throwing.create(false) != nullptr, "throwing constructor leaves slot free");
 }
 
-void objectAllocator() {
-    using Alloc = ObjectAllocator<Tracked>;
+void ownedPointers() {
+    PoolAllocator<Tracked> pool(1);
     {
-        Alloc pool(Alloc::Mode::Pool, 2);
-        Alloc heap(Alloc::Mode::Heap);
-        for (Alloc* a : {&pool, &heap}) {
-            Tracked* x = a->create(1);
-            Tracked* y = a->create(2);
-            check(x && y && a->size() == 2, "both modes create");
-            a->destroy(x);
-            check(a->size() == 1 && a->owns(y) && !a->owns(x), "both modes destroy");
-        }
-        check(pool.create(3) && pool.create(4) == nullptr, "pool mode respects capacity");
-        check(pool.stats().heapAllocations == 0 && heap.stats().heapAllocations == 2, "stats per source");
-        check(pool.pool() != nullptr && heap.pool() == nullptr, "pool access only in pool mode");
-        Alloc grow(Alloc::Mode::Pool, 1, PoolOptions::chunked(3));
-        check(grow.create(1) && grow.create(2) && grow.create(3) && !grow.create(4), "wrapper passes chunk options");
-        check(grow.stats().chunks == 3 && grow.stats().heapAllocations == 0, "growth stays in the pool");
+        auto owned = pool.make(7);
+        check(owned && owned->value == 7 && pool.size() == 1, "make returns an owning pointer");
+        check(!pool.make(8), "make is empty when the pool is full");
     }
-    check(Tracked::alive == 0, "allocators clean up on destruction");
-
-    {
-        Alloc spill(Alloc::Mode::Pool, 2, PoolOptions::fixed(), Alloc::Overflow::FallbackToHeap);
-        std::vector<Tracked*> objects;
-        for (int i = 0; i < 5; ++i) objects.push_back(spill.create(i));
-        check(spill.size() == 5, "overflow falls back to heap");
-        auto s = spill.stats();
-        check(s.live == 2 && s.heapLive == 3 && s.heapAllocations == 3, "overflow counted");
-        int visited = 0;
-        spill.forEach([&](Tracked& t) { ++visited; spill.destroy(&t); });
-        check(visited == 5 && spill.size() == 0, "forEach covers pool and heap, destroy inside");
-    }
-    {
-        Alloc a(Alloc::Mode::Pool, 1);
-        {
-            auto owned = a.make(7);
-            check(owned && a.size() == 1, "make returns owner");
-        }
-        check(a.size() == 0, "unique_ptr deleter returns slot");
-    }
-    check(Tracked::alive == 0, "no leaks");
-}
-
-void stack() {
-    StackAllocator stack(256);
-    auto* a = stack.make<std::int32_t>(5);
-    check(a && *a == 5 && isAligned(a, alignof(std::int32_t)), "stack make");
-    auto marker = stack.getMarker();
-    auto* line = stack.make<CacheLine>();
-    check(line && isAligned(line, 64), "stack honours alignment");
-    auto* arr = stack.makeArray<float>(8);
-    check(arr != nullptr, "stack array");
-    check(stack.alloc(1000) == nullptr && stack.stats().failedAllocations == 1, "stack overflow returns null");
-    stack.freeToMarker(marker);
-    check(stack.used() == marker, "rollback to marker");
-    check(stack.make<CacheLine>() == line, "memory above marker reused");
-    stack.clear();
-    check(stack.used() == 0 && stack.highWater() > 0, "clear keeps high water");
+    check(pool.size() == 0 && Tracked::alive == 0, "dropping the pointer returns the slot");
 }
 
 void chunkedGrowth() {
@@ -279,8 +227,7 @@ int main() {
     chunkedGrowth();
     chunkedReclaim();
     handlesSurviveReclaim();
-    objectAllocator();
-    stack();
+    ownedPointers();
     if (failures) {
         std::cerr << failures << " memory test(s) failed\n";
         return 1;

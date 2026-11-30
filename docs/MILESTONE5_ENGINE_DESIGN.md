@@ -12,7 +12,7 @@ changed; the spec only requires *new* games to use the custom allocator.
 | Pool allocator for some type of object | `PoolAllocator<T>`, one pool per object type (class template) |
 | Designer specifies the type and the number of objects | `PoolAllocator<Alien> aliens(64)`: type = template argument, number = constructor argument |
 | Reserve the memory for those objects | The constructor allocates all 64 slots, aligned, before play starts |
-| Wrapper allowing dynamic allocation and the pool, returning the correct pointers | `ObjectAllocator<T>` (`Mode::Pool` / `Mode::Heap`), always returns a constructed, aligned `T*`; `destroy(T*)` works out the source itself |
+| Wrapper that reserves memory and returns the correct pointers (suggested, optional) | Built, used for the pool-vs-heap measurements, then folded into `PoolAllocator` (see "Pool-only engine" below). `PoolAllocator` itself reserves the memory and returns constructed, aligned `T*`; `make()` returns a `std::unique_ptr` that gives the slot back |
 
 ### Design
 
@@ -36,9 +36,9 @@ changed; the spec only requires *new* games to use the custom allocator.
   (`malloc` extra bytes, shift up by `n - (a & (n-1))`, store the shift in the byte before the block).
   A one-byte shift limits alignment to 128 bytes, and because every slot in a pool has the same type,
   the pool only needs its chunk start aligned, which aligned `new[]` provides with no limit. The manual
-  technique stays in `StackAllocator`, where allocations of different sizes and alignments share one
-  block and each start has to be rounded up. Alignment is always a power of two (C++ requires it and
-  the allocators check it), which is what makes the bitwise formula valid.
+  helpers remain in `Alignment.hpp` (tested) but no engine code depends on them any more. Alignment is
+  always a power of two (C++ requires it and the helpers check it), which is what makes the bitwise
+  formula valid.
 - **Free lists.** Each chunk threads its free slots through the slots themselves (an index per free slot,
   no extra memory), and the pool keeps the set of chunks with a free slot. Create and destroy are O(1)
   within a chunk.
@@ -49,8 +49,11 @@ changed; the spec only requires *new* games to use the custom allocator.
 - **Handles.** `PoolHandle{chunk, slot, generation}`. A slot's generation changes when its object is
   destroyed, and a reclaimed chunk restarts above every generation it used, so a stale handle resolves
   to `nullptr` rather than to a newer object in the same memory.
-- **Stack allocator** (`alloc / getMarker / freeToMarker / clear`) for per-frame and per-level scratch
-  memory; never fragments.
+- **Stack allocator: built, then removed.** A lecture-style stack allocator (`alloc / getMarker /
+  freeToMarker / clear`) for per-frame scratch memory was implemented and tested, but none of our games
+  builds per-frame temporary data that needed it, so it was removed to keep one memory design (the
+  pool) instead of maintaining unused code. It can be brought back from version control if a game
+  needs throwaway per-frame lists.
 
 ### Interaction with the rest of the engine
 
@@ -64,23 +67,41 @@ changed; the spec only requires *new* games to use the custom allocator.
 - **Scene.** Unchanged. Scene IDs are never reused; pool slots are, so a pool slot is never used as an
   `ObjectId`.
 
-### Measurements (`allocator_benchmark 20000 4096`, release build)
+### Pool-only engine
 
-Workload: about 950,000 projectile creations; the live count hovers near 3,700 and spikes to about
-6,500 for 60 of every 500 frames (a "boss attack").
+The first version had an `ObjectAllocator<T>` wrapper, as the spec suggests, that could hand out objects
+from a pool or with `new`/`delete` (a "heap mode", plus a fallback to the heap when a fixed pool was
+full). It was used to measure the pool against the heap (below). Once the measurements showed the
+pool's advantage, the heap path and the benchmark were removed. That left the wrapper forwarding every
+call to the pool, so its one extra feature (`make()`, an owning `std::unique_ptr`) moved into
+`PoolAllocator` and the wrapper was removed too. Games now use `PoolAllocator<T>` directly: every game
+object comes from the custom allocator, a full pool is handled by the pool's own policy (refuse, or
+grow in chunks up to a maximum), and there is one memory design to reason about and test:
 
-| Mode | Create + destroy | Iterate | Heap allocations | Chunks allocated / reclaimed | Peak memory |
-|---|---|---|---|---|---|
-| Heap | 80–91 ms | 204–213 ms | 950,000 | – | 154 KB (+ malloc headers) |
-| Fixed pool (4,096, spills to heap) | 23–25 ms | 226–238 ms | 96,960 | 1 / 0 | 155 KB |
-| Chunked pool (1,024 + 1,024 per chunk) | 19–27 ms | 217–244 ms | 0 | 83 / 78 | 168 KB |
+```
+Game  ->  PoolAllocator<T>  (typed new Slot[] + alignas, free-slot stack, optional chunks, handles)
+```
 
-- Both pools are about 4× faster than `new`/`delete` for creation and destruction.
-- Iteration costs about the same in all three: the heap objects in this test happen to be allocated
-  close together, and the pools scan dead slots too. The pool's advantage is allocation, not traversal.
-- The fixed pool spilled about 10% of allocations to the heap during spikes: it was sized for the normal
-  load, not the peak. The chunked pool absorbed every spike with no heap fallback, grew about twice per
-  spike and released those chunks afterwards, for about 9% more peak memory.
+### Measurements taken during development (benchmark since removed)
+
+Release build on Windows/MSYS2; about 950,000 projectile creations, the live count hovering near
+3,700 with "boss attack" spikes to about 6,500; mean of 5 trials, capacity 4,096.
+
+| Mode | Create + destroy | Iterate | Heap allocations | Chunks added / freed |
+|---|---|---|---|---|
+| `new` / `delete` | 75.4 ms | 59.6 ms | 950,000 | – |
+| Fixed pool (spilled to heap when full) | 20.4 ms (3.7× faster) | 82.3 ms (1.4× slower) | 96,960 | 1 / 0 |
+| Chunked pool | 13.0 ms (5.8× faster) | 67.3 ms (1.1× slower) | 0 | 83 / 78 |
+
+- Creating and destroying objects is where the pool wins: no `malloc`/`free`, just a pop or push on
+  the free list. The chunked pool beat the fixed one because the fixed pool, sized for the normal
+  load, overflowed to the heap in spikes; the chunked pool grew instead and released the chunks after.
+- Iteration was slower than walking a list of heap pointers, because `forEach` checks every slot,
+  including empty ones. A dense list of live slots would fix this at a cost of 8 bytes per slot of
+  bookkeeping; it was designed but deferred, to be adopted if profiling a game shows the update loop
+  over pooled objects matters.
+- With an unoptimized (Debug) build, pool iteration looked 2–3× slower than in Release: the pool is
+  small template functions that only become a tight loop once the compiler inlines them.
 
 ## 2. Input chords and sequences
 
@@ -130,7 +151,7 @@ EventManager / game    queue, record, replay, network; game handlers decide beha
 |---|---|
 | `Input.hpp/.cpp` | Records key edges in arrival order with SDL timestamps (`edges()`, `frameTimestampNs()`); existing queries unchanged |
 | `event/CoreEvents.hpp/.cpp` | `InputEventSystem::trigger()`, `playerId()`, `setPlayerId()` |
-| `CMakeLists.txt`, `tests/CMakeLists.txt` | New sources, tests and benchmark |
+| `CMakeLists.txt`, `tests/CMakeLists.txt` | New sources and tests |
 
 All 17 test suites (including both existing games' tests and the networking tests) pass; the new tests
 also pass under AddressSanitizer and UBSan.
