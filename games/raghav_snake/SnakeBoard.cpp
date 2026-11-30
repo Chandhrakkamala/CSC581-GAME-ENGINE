@@ -35,8 +35,7 @@ SnakeBoard::SnakeBoard(SnakeConfig config, engine::time::Timeline* timeline)
       fallbackTime_(engine::time::systemClock(), 1000),
       events_(timeline ? *timeline : fallbackTime_),
       // The longest possible snake fills the grid, so that is the pool size.
-      pool_(engine::memory::ObjectAllocator<Segment>::Mode::Pool,
-            static_cast<std::size_t>(config.width * config.height)),
+      pool_(static_cast<std::size_t>(config.width * config.height)),
       scratch_(config.scratchBytes),
       rng_(config.seed) {
     if (config_.width < 6 || config_.height < 4 || config_.startLength < 2 ||

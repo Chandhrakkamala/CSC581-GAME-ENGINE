@@ -185,7 +185,7 @@ void bodyChurnsThroughThePoolWithoutTheHeap() {
     require(after.allocations - before.allocations == 5 && after.frees - before.frees == 5,
             "each move takes one segment from the pool and returns one");
     require(after.live == static_cast<std::size_t>(b.length()), "live segments equal the snake's length");
-    require(after.heapAllocations == 0, "nothing went to the heap");
+    require(after.failedAllocations == 0 && after.chunks == 1, "the fixed pool never ran out or grew");
 }
 
 } // namespace

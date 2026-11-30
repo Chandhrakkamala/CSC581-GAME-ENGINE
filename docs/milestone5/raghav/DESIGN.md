@@ -1,7 +1,8 @@
 # Milestone 5 (Raghav): Bubble Burst and Snake prototype
 
 Branch: `feature/m5-bubble-shooter-and-snake`, cut from `MILESTONE-5/GAME-ENGINE`
-(Chandra's engine work, commit `9a9c9ab`). No engine files change on this branch.
+(Chandra's engine work; rebased onto her pool-only engine, commit `a027a40`).
+No engine files change on this branch.
 
 ## Problem and constraints
 
@@ -38,9 +39,9 @@ The SDL client only turns keys into InputEvents (through Chandra's
 |---|---|---|---|
 | Bubbles stuck in the grid | `Board` | Fixed `std::vector<Cell>` sized rows x cols at construction | The grid never grows; a flat array needs no allocator at all |
 | Shot in flight | `Board` | `std::optional<Shot>` | At most one at a time |
-| Popping and falling bubbles | `Board` | `ObjectAllocator<FallingBubble>`, fixed pool, capacity = grid cells | Created and destroyed in bursts on every match: the churn a pool is for |
-| Sparks | `Board` | `ObjectAllocator<Spark>`, fixed pool of 192 (`BoardConfig::sparkCapacity`), `ReturnNull` | Pure decoration: a full pool skips the effect, never fails the game |
-| Flood-fill work lists | `Board` | `StackAllocator` scratch, rolled back after each shot | Built and thrown away inside one event handler |
+| Popping and falling bubbles | `Board` | engine `PoolAllocator<FallingBubble>`, fixed, capacity = grid cells | Created and destroyed in bursts on every match: the churn a pool is for |
+| Sparks | `Board` | engine `PoolAllocator<Spark>`, fixed, 192 slots (`BoardConfig::sparkCapacity`); `create()` returns null when full | Pure decoration: a full pool skips the effect, never fails the game |
+| Flood-fill work lists | `Board` | `arcade::StackAllocator` scratch (game side; the engine is pool-only), rolled back after each shot | Built and thrown away inside one event handler |
 | Score, bomb charge, aim, current/next bubble, ceiling drop | `Board` | plain members | One owner, one thread |
 
 Grid geometry: offset hex rows. Odd rows shift right by one radius and hold one

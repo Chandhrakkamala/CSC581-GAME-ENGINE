@@ -74,9 +74,8 @@ Board::Board(BoardConfig config, std::vector<std::string> layout, engine::time::
       fallbackTime_(engine::time::systemClock(), 1000),
       events_(timeline ? *timeline : fallbackTime_),
       rng_(config.seed),
-      fallingPool_(engine::memory::ObjectAllocator<FallingBubble>::Mode::Pool,
-                   static_cast<std::size_t>(config.rows * config.columns)),
-      sparkPool_(engine::memory::ObjectAllocator<Spark>::Mode::Pool, config.sparkCapacity),
+      fallingPool_(static_cast<std::size_t>(config.rows * config.columns)),
+      sparkPool_(config.sparkCapacity),
       scratch_(config.scratchBytes) {
     if (config_.columns < 3 || config_.rows < 2 || config_.radius <= 0) {
         throw std::invalid_argument("Board needs at least 3 columns, 2 rows and a positive radius");

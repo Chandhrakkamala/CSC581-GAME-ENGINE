@@ -66,7 +66,7 @@ std::mt19937& fxRng() {
 SnakeGame::SnakeGame(engine::Engine& app, bool autopilot)
     : app_(app),
       board_({}, &app.gameTimeline()),
-      particles_(engine::memory::ObjectAllocator<Particle>::Mode::Pool, kParticleCapacity),
+      particles_(kParticleCapacity),
       aiScratch_(8 * 1024),
       autopilot_(autopilot) {
     liveParticles_.reserve(kParticleCapacity);
@@ -320,8 +320,8 @@ void SnakeGame::render(SDL_Renderer* r, int width, int height) const {
         const auto fx2 = particles_.stats();
         const auto food = board_.scratchMemory();
         const auto ai = aiScratch_.stats();
-        std::snprintf(buf, sizeof buf, "segment pool %zu/%zu   allocs %zu   frees %zu   heap %zu",
-                      seg.live, seg.capacity, seg.allocations, seg.frees, seg.heapAllocations);
+        std::snprintf(buf, sizeof buf, "segment pool %zu/%zu   allocs %zu   frees %zu   reserved %zu B",
+                      seg.live, seg.capacity, seg.allocations, seg.frees, seg.bytesReserved);
         text(r, v, kMargin, fieldY() + fieldH + 14, buf, dim, 1.3f);
         std::snprintf(buf, sizeof buf, "particle pool %zu/%zu peak %zu refused %zu   scratch: food %zu B, autopilot %zu B",
                       fx2.live, fx2.capacity, fx2.peak, fx2.failedAllocations, food.peak, ai.peak);

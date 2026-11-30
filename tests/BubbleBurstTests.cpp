@@ -273,7 +273,7 @@ void popAnimationsUseThePoolAndGiveItBack() {
     const auto m = b.memory();
     require(m.falling.allocations == 4, "3 popped + 1 dropped bubble each took a pool slot");
     require(m.falling.live == 0 && m.sparks.live == 0, "finished animations returned their slots");
-    require(m.falling.heapAllocations == 0 && m.sparks.heapAllocations == 0, "nothing spilled to the heap");
+    require(m.falling.failedAllocations == 0 && m.falling.chunks == 1, "the pop pool was big enough and never grew");
     require(m.scratch.peak > 0 && m.scratch.live == 0, "flood fill used the stack and rolled it back");
 }
 

@@ -13,8 +13,8 @@
 //   SpawnEvent{food, "food", x, y}
 #include "engine/event/CoreEvents.hpp"
 #include "engine/event/EventManager.hpp"
-#include "engine/memory/ObjectAllocator.hpp"
-#include "engine/memory/StackAllocator.hpp"
+#include "engine/memory/PoolAllocator.hpp"
+#include "../arcade_kit/StackAllocator.hpp"
 #include "engine/time/Timeline.hpp"
 
 #include <cstdint>
@@ -97,8 +97,8 @@ private:
     SnakeConfig config_;
     engine::time::Timeline fallbackTime_;
     engine::event::EventManager events_;
-    engine::memory::ObjectAllocator<Segment> pool_;
-    engine::memory::StackAllocator scratch_;
+    engine::memory::PoolAllocator<Segment> pool_;
+    arcade::StackAllocator scratch_;
     std::vector<std::uint8_t> body_;  // occupancy, width x height, sized once
     Dir turns_[2] = {Dir::Right, Dir::Right};  // queued turns, oldest first
     int turnCount_ = 0;

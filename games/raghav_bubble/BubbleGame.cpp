@@ -257,7 +257,7 @@ void BubbleGame::render(SDL_Renderer* r, int width, int height) const {
         text(r, v, px, y += 16, line, dim, 1.2f);
         std::snprintf(line, sizeof line, "sparks refused %zu", m.sparks.failedAllocations);
         text(r, v, px, y += 16, line, dim, 1.2f);
-        std::snprintf(line, sizeof line, "heap fallbacks %zu", m.falling.heapAllocations + m.sparks.heapAllocations);
+        std::snprintf(line, sizeof line, "pools reserve %zu B", m.falling.bytesReserved + m.sparks.bytesReserved);
         text(r, v, px, y += 16, line, dim, 1.2f);
         std::snprintf(line, sizeof line, "scratch peak %zu B", m.scratch.peak);
         text(r, v, px, y += 16, line, dim, 1.2f);

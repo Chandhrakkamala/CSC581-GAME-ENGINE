@@ -13,8 +13,8 @@
 //   CeilingLowered                    moves the grid down one row
 #include "engine/event/CoreEvents.hpp"
 #include "engine/event/EventManager.hpp"
-#include "engine/memory/ObjectAllocator.hpp"
-#include "engine/memory/StackAllocator.hpp"
+#include "engine/memory/PoolAllocator.hpp"
+#include "../arcade_kit/StackAllocator.hpp"
 #include "engine/time/Timeline.hpp"
 
 #include <cstdint>
@@ -170,9 +170,9 @@ private:
     std::vector<Color> palette_;  // colors in the starting layout
     std::mt19937 rng_;
 
-    engine::memory::ObjectAllocator<FallingBubble> fallingPool_;
-    engine::memory::ObjectAllocator<Spark> sparkPool_;
-    engine::memory::StackAllocator scratch_;
+    engine::memory::PoolAllocator<FallingBubble> fallingPool_;
+    engine::memory::PoolAllocator<Spark> sparkPool_;
+    arcade::StackAllocator scratch_;
     std::vector<FallingBubble*> fallingList_;  // capacity reserved up front
     std::vector<Spark*> sparkList_;
 

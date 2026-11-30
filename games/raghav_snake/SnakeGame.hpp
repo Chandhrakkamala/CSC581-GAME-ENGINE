@@ -6,8 +6,8 @@
 #include "engine/Engine.hpp"
 #include "engine/event/CoreEvents.hpp"
 #include "engine/input/InputPatterns.hpp"
-#include "engine/memory/ObjectAllocator.hpp"
-#include "engine/memory/StackAllocator.hpp"
+#include "engine/memory/PoolAllocator.hpp"
+#include "../arcade_kit/StackAllocator.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -43,9 +43,9 @@ private:
     SnakeBoard board_;
     engine::input::InputPatternSystem patterns_;
     engine::event::InputEventSystem inputs_{1};
-    engine::memory::ObjectAllocator<Particle> particles_;
+    engine::memory::PoolAllocator<Particle> particles_;
     std::vector<Particle*> liveParticles_;   // capacity reserved once
-    engine::memory::StackAllocator aiScratch_;  // autopilot flood fills
+    arcade::StackAllocator aiScratch_;  // autopilot flood fills
 
     Phase phase_ = Phase::Ready;
     bool autopilot_ = false;
