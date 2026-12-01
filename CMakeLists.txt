@@ -45,6 +45,7 @@ endif()
 # build on a machine without ZeroMQ: configure with -DENGINE_WITH_NETWORKING=OFF.
 option(ENGINE_WITH_NETWORKING "Build the ZeroMQ networking module and demo" ON)
 option(ENGINE_BUILD_CHANDHRA_GAME "Build Vampire Survivors and its individual game tests" ON)
+option(ENGINE_BUILD_INVADERS "Build Space Invaders (Milestone 5 second game) and its tests" ON)
 option(ENGINE_DECENTRALIZED_P2P "Section 5 option 2: peers with no central authority" ON)
 
 if(ENGINE_WITH_NETWORKING)
@@ -131,12 +132,34 @@ else()
     message(STATUS "Vampire Survivors skipped (networking or ENGINE_BUILD_CHANDHRA_GAME is disabled)")
 endif()
 
+# Space Invaders (Milestone 5, Section 3): single player, no networking needed.
+# The rules are a library so the tests can run them without a window.
+if(ENGINE_BUILD_INVADERS)
+    add_library(chandhra_invaders_rules games/chandhra_invaders/InvadersGame.cpp)
+    target_include_directories(chandhra_invaders_rules PUBLIC games/chandhra_invaders)
+    target_link_libraries(chandhra_invaders_rules PUBLIC game_engine)
+
+    find_package(SDL3_image CONFIG QUIET)
+    if(TARGET SDL3_image::SDL3_image)
+        add_executable(chandhra_invaders games/chandhra_invaders/InvadersMain.cpp
+                                         games/chandhra_invaders/InvadersRender.cpp
+                                         games/chandhra_invaders/InvadersSprite.cpp)
+        target_link_libraries(chandhra_invaders PRIVATE chandhra_invaders_rules SDL3_image::SDL3_image)
+        add_custom_command(TARGET chandhra_invaders POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                    ${CMAKE_CURRENT_SOURCE_DIR}/games/chandhra_invaders/assets
+                    $<TARGET_FILE_DIR:chandhra_invaders>/assets)
+    else()
+        message(STATUS "Space Invaders window skipped: needs SDL3_image (MSYS2: pacman -S mingw-w64-x86_64-sdl3-image)")
+    endif()
+endif()
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
 if(WIN32 AND MINGW)
-    foreach(app raghav_game raghav_multiplayer raghav_server)
+    foreach(app raghav_game raghav_multiplayer raghav_server chandhra_invaders)
         if(TARGET ${app})
             add_custom_command(TARGET ${app} POST_BUILD
                 COMMAND ${CMAKE_COMMAND}

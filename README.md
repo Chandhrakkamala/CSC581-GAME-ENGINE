@@ -258,6 +258,8 @@ timestamps); `InputEventSystem` gained `trigger()` for one-shot actions. Existin
 
 Tests: `memory_tests`, `input_pattern_tests`.
 
+**Second game: Space Invaders** (`games/chandhra_invaders`, target `chandhra_invaders`). See its README.
+
 **Writeup helper** (Python standard library only)
 
 ```bash

@@ -159,3 +159,13 @@ foreach(test memory_tests input_pattern_tests)
         set_tests_properties(${test} PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
     endif()
 endforeach()
+
+# Space Invaders rules (Milestone 5, Section 3). No window needed.
+if(TARGET chandhra_invaders_rules)
+    add_executable(invaders_tests InvadersTests.cpp)
+    target_link_libraries(invaders_tests PRIVATE chandhra_invaders_rules)
+    add_test(NAME invaders_tests COMMAND invaders_tests)
+    if(WIN32)
+        set_tests_properties(invaders_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+    endif()
+endif()

@@ -154,3 +154,16 @@ EventManager / game    queue, record, replay, network; game handlers decide beha
 
 All 17 test suites (including both existing games' tests and the networking tests) pass; the new tests
 also pass under AddressSanitizer and UBSan.
+
+## 3. The second game and the engine
+
+Space Invaders (`games/chandhra_invaders`) needed no engine changes. Everything it uses (loop and
+timelines, input, chords and sequences, events, pools, collision, scaling) was already in the engine;
+the only shared files it touches are the build files that list the new game and its tests.
+
+It also needed sprite sheets (one row of frames, empty space trimmed, drawn scaled with a tint).
+Vampire Survivors already does this in its own folder. Moving that code into the engine was considered
+and rejected for now: engine code changes only when a game cannot be built without it, and a small
+per-game sprite class was enough. The cost is a duplicated ~100 lines between the two game folders,
+which shows up in the code-reuse diff; it is the first candidate to move into the engine if a third
+game needs it too.
