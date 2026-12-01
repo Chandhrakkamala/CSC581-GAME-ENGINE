@@ -24,6 +24,13 @@ Reported for every pair (A -> B):
                  uses unchanged (--engine, default engine/)
 and for all games together: lines common to every game, with and without the
 engine.
+
+Whole programs (--engine set): each game is also treated as ONE file holding
+everything it is built from, the engine followed by the game's own code. The
+three whole files are diffed: lines the same in each pair, and lines the same
+in all three (the first two are diffed, then the lines they share are diffed
+against the third). --dump DIR writes those whole files (whole_<name>.txt) so
+any other diff tool can be run on them too.
 """
 import argparse
 import csv
@@ -98,6 +105,7 @@ def main():
     parser.add_argument("--keep-comments", action="store_true", help="count comment lines too")
     parser.add_argument("--keep-trivial", action="store_true", help="count brace/punctuation-only lines too")
     parser.add_argument("--details", action="store_true", help="also list per-file line counts")
+    parser.add_argument("--dump", type=Path, help="write each whole program (engine + game) to DIR/whole_<name>.txt")
     parser.add_argument("--out", type=Path, help="write the Markdown report here (CSV next to it)")
     args = parser.parse_args()
 
@@ -179,6 +187,48 @@ def main():
                 line += f"; incl. engine {pct(shared + e, n + e):.1f}% of {n + e:,}"
             out.append(line + " |")
         out.append("")
+
+    if e:
+        # Each game as one whole file: the engine, then the game's own code.
+        whole = [(name, engine["lines"] + data["lines"]) for name, _, data in games]
+        out.append("## Whole programs (engine + game as one file)")
+        out.append("")
+        out.append("Each game is one file: the shared engine followed by that game's own code.")
+        out.append("")
+        out.append("| From → to | Lines (from / to) | Same (diff) | Different (removed + added) "
+                   "| % of new program the same | % different |")
+        out.append("|---|---|---|---|---|---|")
+        for (na, a), (nb, b) in itertools.combinations(whole, 2):
+            kept, removed, added = diff_counts(a, b)
+            out.append(f"| {na} → {nb} | {len(a):,} / {len(b):,} | {kept:,} | {removed + added:,} "
+                       f"| {pct(kept, len(b)):.1f}% | {pct(removed + added, len(a) + len(b)):.1f}% |")
+        out.append("")
+        if len(whole) >= 3:
+            # Lines the same in all programs: keep what the first two share (in order), then diff on.
+            shared = whole[0][1]
+            for _, lines in whole[1:]:
+                matcher = difflib.SequenceMatcher(None, shared, lines, autojunk=False)
+                shared = [line for block in matcher.get_matching_blocks()
+                          for line in shared[block.a:block.a + block.size]]
+            names = ", ".join(n for n, _ in whole)
+            out.append(f"**Lines the same in all {len(whole)} programs ({names}): {len(shared):,}**")
+            out.append("")
+            out.append("| Program | Lines | Same in all | % same | % different |")
+            out.append("|---|---|---|---|---|")
+            for name, lines in whole:
+                out.append(f"| {name} | {len(lines):,} | {len(shared):,} | {pct(len(shared), len(lines)):.1f}% "
+                           f"| {pct(len(lines) - len(shared), len(lines)):.1f}% |")
+            total = sum(len(lines) for _, lines in whole)
+            out.append(f"| all together | {total:,} | {len(shared) * len(whole):,} "
+                       f"| {pct(len(shared) * len(whole), total):.1f}% "
+                       f"| {pct(total - len(shared) * len(whole), total):.1f}% |")
+            out.append("")
+        if args.dump:
+            args.dump.mkdir(parents=True, exist_ok=True)
+            for name, lines in whole:
+                (args.dump / f"whole_{name}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            out.append(f"Whole programs written to `{args.dump}` (whole_<name>.txt).")
+            out.append("")
 
     if args.details:
         out.append("## Files")
