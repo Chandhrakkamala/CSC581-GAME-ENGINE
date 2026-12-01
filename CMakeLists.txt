@@ -46,6 +46,7 @@ endif()
 option(ENGINE_WITH_NETWORKING "Build the ZeroMQ networking module and demo" ON)
 option(ENGINE_BUILD_CHANDHRA_GAME "Build Vampire Survivors and its individual game tests" ON)
 option(ENGINE_BUILD_INVADERS "Build Space Invaders (Milestone 5 second game) and its tests" ON)
+option(ENGINE_BUILD_BREAKER "Build Brick Breaker (Milestone 5 third game) and its tests" ON)
 option(ENGINE_DECENTRALIZED_P2P "Section 5 option 2: peers with no central authority" ON)
 
 if(ENGINE_WITH_NETWORKING)
@@ -154,12 +155,25 @@ if(ENGINE_BUILD_INVADERS)
     endif()
 endif()
 
+# Brick Breaker (Milestone 5, Section 4): single player, no networking and no
+# image files needed. The rules are a library so the tests can run them
+# without a window.
+if(ENGINE_BUILD_BREAKER)
+    add_library(chandhra_breaker_rules games/chandhra_breaker/BreakerGame.cpp)
+    target_include_directories(chandhra_breaker_rules PUBLIC games/chandhra_breaker)
+    target_link_libraries(chandhra_breaker_rules PUBLIC game_engine)
+
+    add_executable(chandhra_breaker games/chandhra_breaker/BreakerMain.cpp
+                                    games/chandhra_breaker/BreakerRender.cpp)
+    target_link_libraries(chandhra_breaker PRIVATE chandhra_breaker_rules)
+endif()
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
 if(WIN32 AND MINGW)
-    foreach(app raghav_game raghav_multiplayer raghav_server chandhra_invaders)
+    foreach(app raghav_game raghav_multiplayer raghav_server chandhra_invaders chandhra_breaker)
         if(TARGET ${app})
             add_custom_command(TARGET ${app} POST_BUILD
                 COMMAND ${CMAKE_COMMAND}

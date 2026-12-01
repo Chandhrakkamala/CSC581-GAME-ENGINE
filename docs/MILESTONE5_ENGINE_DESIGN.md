@@ -167,3 +167,14 @@ and rejected for now: engine code changes only when a game cannot be built witho
 per-game sprite class was enough. The cost is a duplicated ~100 lines between the two game folders,
 which shows up in the code-reuse diff; it is the first candidate to move into the engine if a third
 game needs it too.
+
+## 4. The third game and the engine
+
+Brick Breaker (`games/chandhra_breaker`) needed no engine changes. Everything it uses (loop and
+timelines, input, chords and sequences, events, pools, collision, scaling) was already in the engine;
+the only shared files it touches are the build files that list the new game and its tests.
+
+It is the first game to use `engine::Collision::manifold` for collision *response*: the manifold's normal
+says which side of a brick the ball hit, and its depth how far to push the ball back out before
+reflecting it. Earlier games only needed to know whether two things touched (`overlaps`). The bricks
+are drawn in code in the same style as Vampire Survivors' crypt wall, so the game needs no image files.

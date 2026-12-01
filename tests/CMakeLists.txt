@@ -169,3 +169,13 @@ if(TARGET chandhra_invaders_rules)
         set_tests_properties(invaders_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
     endif()
 endif()
+
+# Brick Breaker rules (Milestone 5, Section 4). No window needed.
+if(TARGET chandhra_breaker_rules)
+    add_executable(breaker_tests BreakerTests.cpp)
+    target_link_libraries(breaker_tests PRIVATE chandhra_breaker_rules)
+    add_test(NAME breaker_tests COMMAND breaker_tests)
+    if(WIN32)
+        set_tests_properties(breaker_tests PROPERTIES ENVIRONMENT "PATH=${MINGW_RUNTIME_DIRECTORY}")
+    endif()
+endif()
