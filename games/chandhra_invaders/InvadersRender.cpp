@@ -66,6 +66,59 @@ void drawExplosion(SDL_Renderer* r, const Explosion& e) {
     const float core = e.size * 0.18f * (1.0f - t);
     fill(r, SDL_FRect{e.x - core * 0.5f, e.y - core * 0.5f, core, core}, SDL_Color{255, 255, 255, alpha});
 }
+// The start screen: how to play, the keys and chords, and what each alien is worth.
+void drawTitle(SDL_Renderer* r, const Sprites& sprites, const View& view, int windowWidth, int windowHeight) {
+    const SDL_Color white{235, 235, 235, 255}, dim{150, 150, 170, 255}, gold{255, 220, 120, 255},
+                    cyan{110, 235, 255, 255};
+    fill(r, SDL_FRect{0, 0, kViewWidth, kViewHeight}, SDL_Color{0, 0, 0, 235});
+    centred(r, 40, "SPACE INVADERS", 5.0f, SDL_Color{120, 255, 120, 255});
+    centred(r, 92, "NYX VS THE BIGFELLAS", 2.0f, dim);
+
+    // What each alien row is worth, with the sprite in its row colour.
+    const float tableX = 440;
+    const int rows[] = {0, 1, 3};   // one of each tint
+    for (int i = 0; i < 3; ++i) {
+        const float y = 130.0f + i * 44.0f;
+        const SDL_FRect box{tableX, y, 40, 36};
+        if (sprites.bigfella.loaded()) {
+            sprites.bigfella.draw(r, box, 0, false, kRowTint[rows[i]], windowWidth, windowHeight);
+            sprites.bigfella.draw(r, box, 0, false,
+                                  SDL_Color{kRowTint[rows[i]].r, kRowTint[rows[i]].g, kRowTint[rows[i]].b, 150},
+                                  windowWidth, windowHeight, true);
+        } else {
+            fill(r, box, kRowTint[rows[i]]);
+        }
+        text(r, tableX + 60, y + 12, "= " + std::to_string(kRowPoints[rows[i]]) + " POINTS", 2.0f, white);
+    }
+
+    // Keys.
+    const float left = 250, keys = 450;
+    float y = 278;
+    const auto row = [&](const std::string& what, const std::string& key, SDL_Color colour) {
+        text(r, left, y, what, 2.0f, dim);
+        text(r, keys, y, key, 2.0f, colour);
+        y += 26;
+    };
+    text(r, left, y, "CONTROLS", 2.0f, gold);
+    y += 30;
+    row("MOVE", "A / D   OR   LEFT / RIGHT", white);
+    row("FIRE", "SPACE   (ONE SHOT AT A TIME)", white);
+    y += 8;
+    text(r, left, y, "SPECIAL MOVES  (PRESS TOGETHER / DOUBLE TAP)", 2.0f, gold);
+    y += 30;
+    row("SHIELD", "A + D          BLOCKS SHOTS FOR 2 S  (CHORD)", cyan);
+    row("SPREAD", "A + D + SPACE  3 SHOTS IN A FAN      (CHORD)", cyan);
+    row("DASH LEFT", "A, A           JUMP LEFT             (SEQUENCE)", cyan);
+    row("DASH RIGHT", "D, D           JUMP RIGHT            (SEQUENCE)", cyan);
+    y += 8;
+    centred(r, y, "P PAUSE   R RESTART   ESC QUIT", 1.5f, dim);
+    centred(r, y + 26, "3 LIVES. DESTROY EVERY ALIEN BEFORE THEY REACH YOU.", 1.5f, dim);
+
+    // Blinking prompt.
+    if (static_cast<int>(view.seconds * 2.0) % 2 == 0) {
+        centred(r, 650, "PRESS ENTER OR SPACE TO START", 2.5f, SDL_Color{255, 255, 255, 255});
+    }
+}
 } // namespace
 
 void drawGame(SDL_Renderer* r, const InvadersGame& game, const Sprites& sprites, const View& view,
@@ -142,9 +195,10 @@ void drawGame(SDL_Renderer* r, const InvadersGame& game, const Sprites& sprites,
 
     // ---- ground, lives, special moves -------------------------------------------------
     fill(r, SDL_FRect{0, kGroundY, kViewWidth, 3}, red);
-    text(r, 40, kGroundY + 10, std::to_string(game.lives()), 2.0f, white);
+    const std::string lives = "LIVES " + std::to_string(game.lives());
+    text(r, 40, kGroundY + 10, lives, 2.0f, white);
     for (int i = 0; i < game.lives() - 1; ++i) {   // spare lives as small cats, like the original's cannons
-        const SDL_FRect icon{70.0f + i * 34.0f, kGroundY + 5, 26, 24};
+        const SDL_FRect icon{40.0f + textWidth(lives, 2.0f) + 16.0f + i * 34.0f, kGroundY + 5, 26, 24};
         if (sprites.cat.loaded()) sprites.cat.draw(r, icon, 0, false, SDL_Color{255, 255, 255, 255}, windowWidth, windowHeight);
         else fill(r, icon, SDL_Color{80, 230, 255, 255});
     }
@@ -183,9 +237,14 @@ void drawGame(SDL_Renderer* r, const InvadersGame& game, const Sprites& sprites,
         centred(r, 310, title, 5.0f, colour);
         centred(r, 372, hint, 2.0f, white);
     };
+    if (view.title) {
+        drawTitle(r, sprites, view, windowWidth, windowHeight);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+        return;
+    }
     if (game.state() == State::Won) banner("YOU WIN", SDL_Color{120, 255, 120, 255}, "R  PLAY AGAIN     ESC  QUIT");
     else if (game.state() == State::Lost) banner("GAME OVER", red, "R  PLAY AGAIN     ESC  QUIT");
-    else if (view.paused) banner("PAUSED", white, "P  RESUME   1/2/3  SPEED   F2  POOLS");
+    else if (view.paused) banner("PAUSED", white, "P  RESUME   R  RESTART   ESC  QUIT");
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 }
 

@@ -19,6 +19,10 @@ rectangles and lines.
 
 ## Controls
 
+The game opens on a start screen with these instructions, the brick points and
+the power-ups; press **Enter** or **Space** to start (that press does not launch
+the ball).
+
 | Key | Action |
 |---|---|
 | A / D or Left / Right | move the paddle |
@@ -45,7 +49,7 @@ cmake --build build --target chandhra_breaker
 ./build/chandhra_breaker.exe
 ```
 
-Options: `--demo` (plays itself), `--show-pools` (F2 panel open), `--seed <n>`
+Options: `--demo` (skips the start screen and plays itself), `--show-pools` (F2 panel open), `--seed <n>`
 (power-up drops), and for screenshots `--frames <n> --capture shot.bmp`.
 
 Tests (no window): `cd build && ctest -R breaker`.

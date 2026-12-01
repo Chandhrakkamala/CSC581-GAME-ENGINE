@@ -115,6 +115,66 @@ void drawPaddle(SDL_Renderer* r, const Paddle& p, double seconds) {
         for (float x = box.x + 8; x < box.x + box.w - 4; x += 16) fill(r, SDL_FRect{x, box.y - 3, 6, 3}, SDL_Color{120, 220, 255, 255});
     }
 }
+// The start screen: how to play, the bricks and power-ups, the keys and chords.
+void drawTitle(SDL_Renderer* r, const View& view) {
+    const SDL_Color white{235, 235, 235, 255}, dim{150, 150, 170, 255}, gold{255, 220, 120, 255},
+                    cyan{110, 235, 255, 255};
+    fill(r, SDL_FRect{0, 0, kViewWidth, kViewHeight}, SDL_Color{0, 0, 0, 235});
+    centred(r, 36, "BRICK BREAKER", 5.0f, SDL_Color{240, 130, 40, 255});
+    centred(r, 88, "BREAK THE WALL", 2.0f, dim);
+
+    // Bricks and their points (left), power-ups (right).
+    text(r, 250, 124, "BRICKS", 2.0f, gold);
+    const struct { int row; const char* label; } samples[] = {
+        {0, "80 POINTS  (2 HITS)"}, {2, "60 POINTS"}, {4, "40 POINTS"}, {7, "10 POINTS"}};
+    for (int i = 0; i < 4; ++i) {
+        Brick b;
+        b.row = samples[i].row;
+        b.x = 250;
+        b.y = 150.0f + i * 32.0f;
+        b.maxHits = b.hitsLeft = samples[i].row < kToughRows ? 2 : 1;
+        drawBrick(r, b);
+        text(r, 350, b.y + 4, samples[i].label, 2.0f, white);
+    }
+    text(r, 720, 124, "POWER-UPS  (CATCH THEM)", 2.0f, gold);
+    const struct { PowerUpKind kind; const char* label; } powers[] = {
+        {PowerUpKind::Grow, "WIDER PADDLE  10 S"}, {PowerUpKind::Multi, "THREE BALLS"},
+        {PowerUpKind::Slow, "SLOWER BALL   8 S"}};
+    for (int i = 0; i < 3; ++i) {
+        PowerUp p;
+        p.kind = powers[i].kind;
+        p.x = 720;
+        p.y = 153.0f + i * 32.0f;
+        drawPowerUp(r, p);
+        text(r, 780, p.y + 1, powers[i].label, 2.0f, white);
+    }
+
+    // Keys.
+    const float left = 250, keys = 450;
+    float y = 300;
+    const auto row = [&](const std::string& what, const std::string& key, SDL_Color colour) {
+        text(r, left, y, what, 2.0f, dim);
+        text(r, keys, y, key, 2.0f, colour);
+        y += 26;
+    };
+    text(r, left, y, "CONTROLS", 2.0f, gold);
+    y += 30;
+    row("MOVE", "A / D   OR   LEFT / RIGHT", white);
+    row("LAUNCH", "SPACE", white);
+    y += 8;
+    text(r, left, y, "SPECIAL MOVES  (PRESS TOGETHER / DOUBLE TAP)", 2.0f, gold);
+    y += 30;
+    row("CATCH", "A + D   BALL STICKS, SPACE LAUNCHES  (CHORD)", cyan);
+    row("DASH LEFT", "A, A    JUMP LEFT                    (SEQUENCE)", cyan);
+    row("DASH RIGHT", "D, D    JUMP RIGHT                   (SEQUENCE)", cyan);
+    y += 8;
+    centred(r, y, "P PAUSE   R RESTART   ESC QUIT", 1.5f, dim);
+    centred(r, y + 26, "3 LIVES. BREAK EVERY BRICK. DON'T LET THE BALL FALL.", 1.5f, dim);
+
+    if (static_cast<int>(view.seconds * 2.0) % 2 == 0) {   // blinking prompt
+        centred(r, 650, "PRESS ENTER OR SPACE TO START", 2.5f, SDL_Color{255, 255, 255, 255});
+    }
+}
 } // namespace
 
 void drawGame(SDL_Renderer* r, const BreakerGame& game, const View& view) {
@@ -151,9 +211,10 @@ void drawGame(SDL_Renderer* r, const BreakerGame& game, const View& view) {
 
     // ---- bottom: lives, effects, special moves ----------------------------------------
     const float bottom = 694;
-    text(r, 40, bottom, std::to_string(game.lives()), 2.0f, white);
+    const std::string lives = "LIVES " + std::to_string(game.lives());
+    text(r, 40, bottom, lives, 2.0f, white);
     for (int i = 0; i < game.lives() - 1; ++i) {   // spare lives as small paddles
-        const SDL_FRect icon{70.0f + i * 40.0f, bottom + 4, 30, 8};
+        const SDL_FRect icon{40.0f + textWidth(lives, 2.0f) + 16.0f + i * 40.0f, bottom + 4, 30, 8};
         fill(r, icon, SDL_Color{215, 215, 235, 255});
     }
     {
@@ -205,9 +266,14 @@ void drawGame(SDL_Renderer* r, const BreakerGame& game, const View& view) {
         centred(r, 410, title, 5.0f, colour);
         centred(r, 472, hint, 2.0f, white);
     };
+    if (view.title) {
+        drawTitle(r, view);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+        return;
+    }
     if (game.state() == State::Won) banner("YOU WIN", SDL_Color{120, 255, 120, 255}, "R  PLAY AGAIN     ESC  QUIT");
     else if (game.state() == State::Lost) banner("GAME OVER", SDL_Color{230, 60, 60, 255}, "R  PLAY AGAIN     ESC  QUIT");
-    else if (view.paused) banner("PAUSED", white, "P  RESUME   1/2/3  SPEED   F2  POOLS");
+    else if (view.paused) banner("PAUSED", white, "P  RESUME   R  RESTART   ESC  QUIT");
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 }
 

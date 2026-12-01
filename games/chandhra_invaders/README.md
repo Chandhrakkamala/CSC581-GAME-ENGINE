@@ -15,6 +15,9 @@ platformer. One level of Space Invaders, single player.
 
 ## Controls
 
+The game opens on a start screen with these instructions and the alien point
+values; press **Enter** or **Space** to start (that press does not fire).
+
 | Key | Action |
 |---|---|
 | A / D or Left / Right | move |
@@ -42,7 +45,7 @@ cmake --build build --target chandhra_invaders
 ./build/chandhra_invaders.exe
 ```
 
-Options: `--demo` (plays itself, using every special move), `--show-pools`
+Options: `--demo` (skips the start screen and plays itself, using every special move), `--show-pools`
 (F2 panel open), `--seed <n>` (alien fire pattern), and for screenshots
 `--frames <n> --capture shot.bmp`.
 

@@ -8,6 +8,9 @@
 //   engine::memory::PoolAllocator       every game object (Section 1)
 //   engine::Collision                   ball bounces (manifold) and catches
 //
+// The game opens on a start screen with these instructions; Enter or Space
+// starts it (that press does not launch the ball).
+//
 // Controls:
 //   A/D or Left/Right   move the paddle      Space   launch the ball
 //   A + D               catch (chord)        A, A / D, D   paddle dash (sequence)
@@ -15,7 +18,7 @@
 //
 // Command line (for scripted runs and screenshots):
 //   --seed <n>              power-up drops
-//   --demo                  the game plays itself (follows the ball, uses the special moves)
+//   --demo                  the game plays itself (no start screen; follows the ball, uses the special moves)
 //   --show-pools            start with the F2 pool statistics panel open
 //   --frames <n>            quit after n frames
 //   --capture <file.bmp>    with --frames: save the last frame
@@ -120,6 +123,7 @@ int main(int argc, char** argv) {
     BreakerGame game(events, options.seed);
 
     bool showPools = options.showPools;
+    bool started = options.demo;   // start screen until Enter or Space
     long frame = 0;
 
     const auto restartInput = [&] {   // after pause, restart: forget held keys
@@ -133,6 +137,14 @@ int main(int argc, char** argv) {
             using engine::Input::isKeyJustPressed;
             using engine::Input::isKeyPressed;
             if (isKeyJustPressed(SDL_SCANCODE_ESCAPE)) app.stop();
+            if (!started) {   // the start screen: nothing moves until Enter or Space
+                if (isKeyJustPressed(SDL_SCANCODE_RETURN) || isKeyJustPressed(SDL_SCANCODE_KP_ENTER) ||
+                    isKeyJustPressed(SDL_SCANCODE_SPACE)) {
+                    started = true;
+                    restartInput();   // the press that started the game does not launch the ball
+                }
+                return;
+            }
             if (isKeyJustPressed(SDL_SCANCODE_P)) {
                 app.togglePause();
                 restartInput();
@@ -170,6 +182,7 @@ int main(int argc, char** argv) {
             view.paused = app.isPaused();
             view.showPools = showPools;
             view.speed = app.timeScale();
+            view.title = !started;
             drawGame(renderer, game, view);
 
             ++frame;
