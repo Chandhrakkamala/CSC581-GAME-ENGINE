@@ -218,3 +218,50 @@ Project 2 used the following course-provided materials:
 The Relic Run multiplayer integration, its run instructions, and the mid-tic
 timeline correction were developed with OpenAI Codex assistance. Review and
 test generated changes before submission, and retain required attribution.
+
+## Milestone 5 engine additions
+
+Design and rationale: `docs/MILESTONE5_ENGINE_DESIGN.md`.
+
+**Memory** (`engine/include/engine/memory/`)
+
+```cpp
+#include "engine/memory/PoolAllocator.hpp"
+using Bullets = engine::memory::PoolAllocator<Bullet>;
+using engine::memory::PoolOptions;
+
+Bullets bullets(256);                                    // type + count, reserved now (fixed)
+Bullets sparks(128, PoolOptions::chunked(2048, true));   // grows to 2048, frees empty chunks
+
+Bullet* b = bullets.create(x, y, vx, vy);   // nullptr if a fixed pool is full
+bullets.forEach([&](Bullet& b) { b.update(dt); if (b.dead) bullets.destroy(&b); });
+```
+
+- `PoolAllocator<T>`: what games use. Per-type pool, aligned chunks (`new Slot[]`), per-chunk free lists,
+  optional chunked growth with a maximum and empty-chunk reclamation, generation-checked `PoolHandle`s,
+  `make()` for a `std::unique_ptr` that returns the slot.
+
+**Input chords and sequences** (`engine/include/engine/input/InputPatterns.hpp`)
+
+```cpp
+engine::input::InputPatternSystem patterns;
+patterns.bindTap(SDL_SCANCODE_SPACE, "fire");
+patterns.bindChord({{SDL_SCANCODE_A, SDL_SCANCODE_D}, "dash", 150'000, engine::input::ChordPolicy::Defer});
+patterns.bindSequence({{SDL_SCANCODE_D, SDL_SCANCODE_D}, "dash_right", 250'000});
+// every frame, on the main thread, after Input::update():
+patterns.update(inputEvents, events, app.gameTimeline().getTime(), app.timeScale());
+// -> inputEvents.trigger(action) -> event::InputEvent{playerId, action, 1}
+```
+
+`engine::Input` also exposes `edges()` (this frame's key presses/releases in arrival order, with SDL
+timestamps); `InputEventSystem` gained `trigger()` for one-shot actions. Existing calls are unchanged.
+
+Tests: `memory_tests`, `input_pattern_tests`.
+
+**Writeup helper** (Python standard library only)
+
+```bash
+# Code reuse between games (line diff, with and without the shared engine)
+python tools/compare_code.py first=games/chandhra_game second=games/<second_game> third=games/<third_game> \
+       --out docs/code_reuse.md
+```

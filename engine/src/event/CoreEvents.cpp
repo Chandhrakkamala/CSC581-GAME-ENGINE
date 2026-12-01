@@ -83,4 +83,8 @@ bool InputEventSystem::set(EventManager& events, const std::string& action, floa
     return true;
 }
 
+void InputEventSystem::trigger(EventManager& events, const std::string& action, float value) {
+    events.raise(InputEvent{playerId_, action, value});
+}
+
 } // namespace engine::event
