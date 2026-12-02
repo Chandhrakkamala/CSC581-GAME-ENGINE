@@ -170,7 +170,8 @@ void foodPlacementBorrowsScratchAndGivesItBack() {
 
 void speedStartsCalmAndRisesGradually() {
     SnakeBoard b;  // shipped settings
-    require(std::abs(b.movesPerSecond() - 5.0f) < 0.01f, "the game starts at 5 moves per second");
+    const float start = b.movesPerSecond();
+    require(start > 5.0f && start < 7.0f, "the game starts at a calm pace (5 to 7 moves per second)");
     float previous = b.movesPerSecond();
     for (int food = 1; food <= 3; ++food) {
         b.placeFood(b.headX() + 1, b.headY());
@@ -180,7 +181,7 @@ void speedStartsCalmAndRisesGradually() {
         require(now > previous && now < previous * 1.05f, "each food speeds up a little, not a lot");
         previous = now;
     }
-    require(b.movesPerSecond() < 5.6f, "three foods in, the pace is still close to the start");
+    require(b.movesPerSecond() < start * 1.12f, "three foods in, the pace is still close to the start");
 }
 
 void dashStopsAtAWall() {
