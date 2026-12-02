@@ -3,6 +3,7 @@
 #include "../arcade_kit/Scratch.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -101,7 +102,10 @@ void SnakeBoard::placeFood(int x, int y) {
 }
 
 float SnakeBoard::interval() const {
-    return std::max(config_.fastestSecondsPerMove, config_.secondsPerMove - 0.004f * static_cast<float>(score_));
+    // Geometric speed-up: early food changes the pace a little, so the game
+    // starts calm and grows faster as the snake grows.
+    const float pace = config_.secondsPerMove * std::pow(1.0f - config_.speedUpPerFood, static_cast<float>(score_));
+    return std::max(config_.fastestSecondsPerMove, pace);
 }
 
 float SnakeBoard::moveProgress() const {

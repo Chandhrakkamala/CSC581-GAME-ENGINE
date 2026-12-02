@@ -5,6 +5,7 @@
 #include "engine/event/CoreEvents.hpp"
 #include "engine/input/InputPatterns.hpp"
 
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -167,6 +168,21 @@ void foodPlacementBorrowsScratchAndGivesItBack() {
     require(!b.occupied(b.foodX(), b.foodY()), "the new food is on a free cell");
 }
 
+void speedStartsCalmAndRisesGradually() {
+    SnakeBoard b;  // shipped settings
+    require(std::abs(b.movesPerSecond() - 5.0f) < 0.01f, "the game starts at 5 moves per second");
+    float previous = b.movesPerSecond();
+    for (int food = 1; food <= 3; ++food) {
+        b.placeFood(b.headX() + 1, b.headY());
+        b.step(b.config().secondsPerMove);  // one move: eat
+        require(b.score() == food, "the snake ate");
+        const float now = b.movesPerSecond();
+        require(now > previous && now < previous * 1.05f, "each food speeds up a little, not a lot");
+        previous = now;
+    }
+    require(b.movesPerSecond() < 5.6f, "three foods in, the pace is still close to the start");
+}
+
 void dashStopsAtAWall() {
     SnakeBoard b(cfg());
     b.placeFood(0, 0);
@@ -202,6 +218,7 @@ int main() {
         {"doubleTapBackwardsDoesNothing", doubleTapBackwardsDoesNothing},
         {"dashHasACooldown", dashHasACooldown},
         {"foodPlacementBorrowsScratchAndGivesItBack", foodPlacementBorrowsScratchAndGivesItBack},
+        {"speedStartsCalmAndRisesGradually", speedStartsCalmAndRisesGradually},
         {"dashStopsAtAWall", dashStopsAtAWall},
         {"bodyChurnsThroughThePoolWithoutTheHeap", bodyChurnsThroughThePoolWithoutTheHeap},
     };

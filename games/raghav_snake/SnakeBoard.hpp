@@ -34,8 +34,9 @@ struct Segment {
 struct SnakeConfig {
     int width = 24, height = 18;
     int startLength = 4;
-    float secondsPerMove = 0.12f;
-    float fastestSecondsPerMove = 0.06f;
+    float secondsPerMove = 0.2f;          // starting pace: 5 moves per second
+    float speedUpPerFood = 0.03f;         // each food makes moves 3% quicker
+    float fastestSecondsPerMove = 0.07f;  // cap: about 14 moves per second
     int dashCells = 3;
     float dashCooldownSeconds = 1.5f;
     std::size_t scratchBytes = 4 * 1024;  // free-cell list for food placement
